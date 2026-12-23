@@ -122,7 +122,12 @@ export type GridOp =
   | { kind: 'tag'; ids: string[]; name: string }
   | { kind: 'untag'; ids: string[] }
   | { kind: 'group-update'; groupId: string; name?: string; color?: number }
-  | { kind: 'dissolve'; groupId: string };
+  | { kind: 'dissolve'; groupId: string }
+  /**
+   * 整個資料夾照 `order` 重排（「排序方式」與它的復原）。順序由畫面算好送來 —— 名稱與網址只有
+   * 兩個空間各自的資料裡才有。群組照樣是一段，放在它排最前面的那個成員的位置；`order` 沒列到的接在最後。
+   */
+  | { kind: 'arrange'; order: string[] };
 
 export interface OpContext {
   /** 只有書籤能進群組 */
@@ -387,6 +392,12 @@ export function applyOp(input: Board, op: GridOp, ctx: OpContext): Board {
         group.color = op.color;
         group.pinned = true;
       }
+      break;
+    }
+    case 'arrange': {
+      const rank = new Map(op.order.map((id, index) => [id, index]));
+      const at = (id: string): number => rank.get(id) ?? op.order.length;
+      board.grid = { columns: board.grid.columns, cells: [...cells].sort((a, b) => at(a) - at(b)) };
       break;
     }
     case 'dissolve': {

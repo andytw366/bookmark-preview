@@ -3,9 +3,9 @@ import { request } from '@/shared/messages';
 import type { BookmarkNode } from '@/shared/types';
 import { folderHash } from '../lib/gallery-history';
 import { knownDigest } from '../lib/thumb-cache';
-import { Button } from '../../ui/Button';
 import { Menu, MenuItem, MenuSeparator } from '../../ui/Menu';
 import { PreviewModeItem } from './PreviewModeItem';
+import { EditForm } from './EditForm';
 import { FolderPicker } from './FolderPicker';
 import { ReorderItems, type ReorderActions } from './ReorderItems';
 import { TagItems, type TagActions } from './TagItems';
@@ -15,9 +15,15 @@ export interface MenuTarget {
   node: BookmarkNode;
   x: number;
   y: number;
+  /** 直接打開編輯（F2），不經過選單 */
+  edit?: true;
 }
 
 interface RowMenuProps {
+  /** Firefox 的永久資料夾（書籤工具列…）：不能改名、搬移、刪除，那幾項就不列 */
+  permanent: boolean;
+  onDelete: (node: BookmarkNode) => void;
+  onOpenAll: (urls: string[]) => void;
   target: MenuTarget;
   /** 隱私空間鎖著時不提供「移入隱私空間」 */
   canMoveToVault: boolean;
@@ -40,6 +46,9 @@ interface RowMenuProps {
  * 而且沒辦法做「移動到…」這種需要即時載入資料夾清單的子選單。
  */
 export function RowMenu({
+  permanent,
+  onDelete,
+  onOpenAll,
   target,
   canMoveToVault,
   onClose,
@@ -51,10 +60,8 @@ export function RowMenu({
   tag,
 }: RowMenuProps) {
   const { node } = target;
-  const [renaming, setRenaming] = useState(false);
-  const [title, setTitle] = useState(node.title);
+  const [editing, setEditing] = useState(target.edit === true);
   const [choosingFolder, setChoosingFolder] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const run = (work: () => Promise<unknown>): void => {
     void work().then(
@@ -71,36 +78,18 @@ export function RowMenu({
     );
   };
 
-  if (renaming) {
+  if (editing) {
     return (
-      <Menu x={target.x} y={target.y} onClose={onClose}>
-        <form
-          className="menu__form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const next = title.trim();
-            if (next === '' || next === node.title) {
-              onClose();
-              return;
-            }
-            run(async () => request('bookmarks/rename', { id: node.id, title: next }));
-          }}
-        >
-          <input
-            className="input"
-            value={title}
-            autoFocus
-            data-autofocus=""
-            onChange={(event) => {
-              setTitle(event.target.value);
-            }}
-            aria-label={t('bookmark_name_label')}
-          />
-          <Button type="submit" variant="primary">
-            {t('action_save')}
-          </Button>
-        </form>
-      </Menu>
+      <EditForm
+        x={target.x}
+        y={target.y}
+        title={node.title}
+        url={node.kind === 'link' ? node.url : undefined}
+        onClose={onClose}
+        onSave={(change) => {
+          run(async () => request('bookmarks/update', { id: node.id, ...change }));
+        }}
+      />
     );
   }
 
@@ -118,33 +107,7 @@ export function RowMenu({
     );
   }
 
-  if (confirmDelete) {
-    return (
-      <Menu x={target.x} y={target.y} variant="prompt" onClose={onClose}>
-        <p className="menu__title">
-          {t('delete_confirm_named', node.title || t('folder_untitled'))}
-          {node.kind === 'folder' ? t('delete_confirm_folder_suffix') : ''}
-        </p>
-        {/* 焦點落在「取消」而不是「確定刪除」：用鍵盤按下選單裡的「刪除」之後，
-            焦點會自動進到這個確認框，若那是確定鈕，連按兩次 Enter 就刪掉了 ——
-            不可逆的動作不該只隔一個重複鍵。用 data-autofocus 而不是 React 的
-            autoFocus，理由見 Popover */}
-        <div className="menu__actions">
-          <Button variant="ghost" data-autofocus="" onClick={onClose}>
-            {t('action_cancel')}
-          </Button>
-          <Button
-            variant="danger"
-            onClick={() => {
-              run(async () => request('bookmarks/delete', { id: node.id }));
-            }}
-          >
-            {t('action_delete_confirm')}
-          </Button>
-        </div>
-      </Menu>
-    );
-  }
+  const urls = node.kind === 'folder' ? node.children.flatMap((child) => (child.kind === 'link' ? [child.url] : [])) : [];
 
   return (
     <Menu x={target.x} y={target.y} role="menu" onClose={onClose}>
@@ -194,62 +157,79 @@ export function RowMenu({
         </>
       ) : (
         // 只有書籤這邊有：隱私資料夾的 id 不能出現在網址上（理由見 gallery-history）
-        <MenuItem
-          icon="gallery"
-          label={t('row_open_in_gallery')}
-          onClick={() => {
-            void browser.tabs.create({
-              url: `${browser.runtime.getURL('gallery/index.html')}${folderHash(node.id)}`,
-            });
-            onClose();
-          }}
-        />
-      )}
-
-      <MenuSeparator />
-      <MenuItem
-        icon="rename"
-        label={t('action_rename')}
-        onClick={() => {
-          setRenaming(true);
-        }}
-      />
-      <MenuItem
-        icon="folder-move"
-        label={t('action_move_to')}
-        onClick={() => {
-          setChoosingFolder(true);
-        }}
-      />
-      {reorder !== undefined ? <ReorderItems reorder={reorder} onClose={onClose} /> : null}
-      {tag !== undefined ? (
-        <TagItems tag={tag} x={target.x} y={target.y} isFolder={node.kind === 'folder'} onClose={onClose} />
-      ) : null}
-
-      {canMoveToVault ? (
         <>
-          <MenuSeparator />
-          {/* 資料夾是整棵子樹一起移入，講清楚才不會以為只搬了資料夾這個殼 */}
           <MenuItem
-            icon="move-in"
-            label={node.kind === 'folder' ? t('row_import_folder') : t('row_import')}
+            icon="tabs"
+            label={t('open_all', urls.length)}
+            title={t('open_all_hint')}
+            disabled={urls.length === 0}
             onClick={() => {
-              onMoveToVault(node);
+              onClose();
+              onOpenAll(urls);
+            }}
+          />
+          <MenuItem
+            icon="gallery"
+            label={t('row_open_in_gallery')}
+            onClick={() => {
+              void browser.tabs.create({
+                url: `${browser.runtime.getURL('gallery/index.html')}${folderHash(node.id)}`,
+              });
               onClose();
             }}
           />
         </>
-      ) : null}
+      )}
 
-      <MenuSeparator />
-      <MenuItem
-        icon="trash"
-        label={t('action_delete')}
-        danger
-        onClick={() => {
-          setConfirmDelete(true);
-        }}
-      />
+      {permanent ? null : (
+        <>
+          <MenuSeparator />
+          <MenuItem
+            icon="rename"
+            label={node.kind === 'folder' ? t('action_rename') : t('action_edit')}
+            onClick={() => {
+              setEditing(true);
+            }}
+          />
+          <MenuItem
+            icon="folder-move"
+            label={t('action_move_to')}
+            onClick={() => {
+              setChoosingFolder(true);
+            }}
+          />
+          {reorder !== undefined ? <ReorderItems reorder={reorder} onClose={onClose} /> : null}
+          {tag !== undefined ? (
+            <TagItems tag={tag} x={target.x} y={target.y} isFolder={node.kind === 'folder'} onClose={onClose} />
+          ) : null}
+
+          {canMoveToVault ? (
+            <>
+              <MenuSeparator />
+              {/* 資料夾是整棵子樹一起移入，講清楚才不會以為只搬了資料夾這個殼 */}
+              <MenuItem
+                icon="move-in"
+                label={node.kind === 'folder' ? t('row_import_folder') : t('row_import')}
+                onClick={() => {
+                  onMoveToVault(node);
+                  onClose();
+                }}
+              />
+            </>
+          ) : null}
+
+          <MenuSeparator />
+          <MenuItem
+            icon="trash"
+            label={t('action_delete')}
+            danger
+            onClick={() => {
+              onClose();
+              onDelete(node);
+            }}
+          />
+        </>
+      )}
     </Menu>
   );
 }

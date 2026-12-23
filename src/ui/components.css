@@ -158,6 +158,11 @@ a {
   background: var(--surface-2);
 }
 
+.btn--outline-danger,
+.btn--outline-danger .ico {
+  color: var(--danger);
+}
+
 .btn--danger {
   color: var(--danger);
   background: var(--danger-tint);
@@ -622,6 +627,39 @@ textarea.input {
   color: var(--text-2);
   font-size: var(--fs-sm);
   line-height: 1.5;
+}
+
+/* 編輯名稱與網址 */
+.editform {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.editform__field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.editform__error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  white-space: normal;
+}
+
+.empty > p {
+  margin: 0;
+}
+
+.empty > .empty__hint {
+  margin-top: 6px;
+  font-size: var(--fs-sm);
+  line-height: 1.6;
 }
 
 /* 群組顏色：6 顆圓點的單選 */

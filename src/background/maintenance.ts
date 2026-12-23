@@ -5,6 +5,23 @@ import { readMeta } from '@/storage/vault-store';
 import { bookmarkedUrls } from './bookmark-index';
 import { isUnlocked, protectedThumbKeys } from './vault';
 
+/*
+ * 網址 → 鍵。整理時每個書籤都要算一次 SHA-256，而兩次整理之間絕大多數書籤沒變。
+ * 只留這一次還在的，不會越積越多；只在記憶體裡。
+ */
+let digests = new Map<string, string>();
+
+async function keysOf(urls: Iterable<string>): Promise<string[]> {
+  const next = new Map<string, string>();
+  await Promise.all(
+    [...urls].map(async (url) => {
+      next.set(url, digests.get(url) ?? (await urlKey(url)));
+    }),
+  );
+  digests = next;
+  return [...next.values()];
+}
+
 /**
  * 刪掉沒有對應書籤的孤兒縮圖（書籤被刪除後留下的）。
  *
@@ -23,7 +40,7 @@ export async function pruneOrphanThumbs(): Promise<number> {
   }
 
   const urls = await bookmarkedUrls();
-  const keys = await Promise.all([...urls].map(urlKey));
+  const keys = await keysOf(urls);
   const keep = new Set([...keys, ...protectedThumbKeys()]);
   await prunePreviewChoices(new Set(keys));
   return pruneMissing(keep);

@@ -9,6 +9,7 @@ import { useGridDrag } from '../gallery/useGridDrag';
 import { Button, IconButton } from '../ui/Button';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { Toast } from '../ui/Toast';
+import { sortedIds, type Sortable, type SortBy } from '@/shared/sort';
 import { BookmarkList } from './components/BookmarkList';
 import { Breadcrumb, UpButton } from './components/Breadcrumb';
 import { FolderPicker } from './components/FolderPicker';
@@ -18,7 +19,9 @@ import { PermissionNotice } from './components/PermissionNotice';
 import { RowMenu, type MenuTarget } from './components/RowMenu';
 import { SearchBar } from './components/SearchBar';
 import { SelectAllRow } from './components/SelectAllRow';
-import { Toolbar } from './components/Toolbar';
+import { SearchEmpty } from './components/SearchEmpty';
+import { sortLabel } from './components/PreviewOptionsMenu';
+import { Toolbar, type SelectionAction } from './components/Toolbar';
 import { VaultGate } from './components/VaultGate';
 import { VaultFolderPicker } from './components/VaultFolderPicker';
 import { VaultPrompt } from './components/VaultPrompt';
@@ -28,12 +31,16 @@ import { useBackfill } from './hooks/useBackfill';
 import { useBookmarkGrid } from './hooks/useBookmarkGrid';
 import { useBookmarks } from './hooks/useBookmarks';
 import { useHostPermission } from './hooks/useHostPermission';
+import { useCurrentPage } from './hooks/useCurrentPage';
+import { useItemActions, type DeleteTarget } from './hooks/useItemActions';
 import { useListBoard } from './hooks/useListBoard';
+import { useNotice } from './hooks/useNotice';
+import { useEscape, useSlashToSearch } from './hooks/useSearchKeys';
 import { useSettings } from './hooks/useSettings';
 import { useTagSearch } from './hooks/useTagSearch';
 import { useVault } from './hooks/useVault';
-import { buildIndex, countLinks, pathTo, searchTree, type TreeIndex } from './lib/tree';
-import { searchVault, vaultTagHits } from './lib/vault-tree';
+import { buildIndex, countLinks, deleteTargetOf, pathTo, searchTree, type TreeIndex } from './lib/tree';
+import { searchVault, vaultDeleteTarget, vaultTagHits } from './lib/vault-tree';
 import { t, tn } from '@/shared/i18n';
 
 type Tab = 'bookmarks' | 'vault';
@@ -61,9 +68,8 @@ export function App() {
   const vault = useVault({ vaultInView: tab === 'vault' });
   const [folderId, setFolderId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const [openError, setOpenError] = useState<string | null>(null);
   const [noticeDismissed, setNoticeDismissed] = useState(false);
-  const [moveResult, setMoveResult] = useState<string | null>(null);
+  const { notify, toast } = useNotice();
   const [menu, setMenu] = useState<MenuTarget | null>(null);
   const [vaultMenu, setVaultMenu] = useState<VaultMenuTarget | null>(null);
   const [vaultPrompt, setVaultPrompt] = useState(false);
@@ -153,27 +159,12 @@ export function App() {
       setVaultSelectedIds(new Set());
       setVaultFolderId(null);
       setVaultQuery('');
+      // 浮在外層的選單、編輯框與選擇器上有名稱與網址，分頁退回書籤也不會收掉它們
+      setVaultMenu(null);
+      setVaultFolderPicker(null);
+      setExportPicker(null);
     }
   }, [vaultStatus]);
-
-  /*
-   * 通知訊息幾秒後自己消失。
-   *
-   * 原本只能手動按「關閉」，於是一小時前那句「已移入 3 個書籤。」會一直跟著
-   * 使用者，還會在切到別的分頁時重新出現 —— 看起來像剛剛才發生的事。
-   * 保留關閉鈕（想立刻收掉），但不強迫每則都要按一次。
-   */
-  useEffect(() => {
-    if (moveResult === null) {
-      return;
-    }
-    const timer = setTimeout(() => {
-      setMoveResult(null);
-    }, 10_000);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [moveResult]);
 
   const exitSelection = useCallback(() => {
     setSelecting(false);
@@ -207,9 +198,9 @@ export function App() {
 
   const openLink = useCallback((url: string, where: OpenTarget) => {
     request('bookmarks/open', { url, where }).catch((cause: unknown) => {
-      setOpenError(cause instanceof Error ? cause.message : String(cause));
+      notify(t('bookmark_open_failed', cause instanceof Error ? cause.message : String(cause)));
     });
-  }, []);
+  }, [notify]);
 
   /**
    * 搜尋框的輸入。
@@ -251,7 +242,10 @@ export function App() {
   const currentFolder = currentNode?.kind === 'folder' ? currentNode : undefined;
 
   const tagHits = useTagSearch(trimmed, index);
-  const search = trimmed === '' ? null : searchTree(view.roots ?? [], trimmed, tagHits);
+  const search = useMemo(
+    () => (trimmed === '' ? null : searchTree(view.roots ?? [], trimmed, tagHits)),
+    [view.roots, trimmed, tagHits],
+  );
   // 「查看缺的」：和搜尋一樣是一份跨資料夾的清單，不能排、沒有群組
   const missingNodes =
     search === null && missing !== null && missing.tab === 'bookmarks' ? linksWithUrls(index, missing.keys) : null;
@@ -348,7 +342,7 @@ export function App() {
   /** 書籤這邊的請求做完就重讀；失敗就說出來（也重讀，畫面才不會停在半路） */
   const applyBookmarks = (work: () => Promise<unknown>): void => {
     void work().then(reload, (cause: unknown) => {
-      setMoveResult(cause instanceof Error ? cause.message : String(cause));
+      notify(cause instanceof Error ? cause.message : String(cause));
       reload();
     });
   };
@@ -412,7 +406,7 @@ export function App() {
       applyBookmarks(async () => {
         const report = await request('bookmarks/reorder', { ids, parentId: target, beforeId: null });
         if (report.failed > 0) {
-          setMoveResult(
+          notify(
             t('moved_bookmarks_with_failures', tn('unit_bookmarks', report.moved), tn('unit_failed', report.failed)),
           );
         }
@@ -429,9 +423,14 @@ export function App() {
 
   /** 隱私空間這邊：同一套，資料在加密的版面文件裡（`useVault` 的那幾個方法） */
   const vaultSearching = vaultQuery.trim() !== '';
-  const vaultRows = vaultSearching
-    ? searchVault(view.folders, view.bookmarks, view.layout, vaultQuery)
-    : vaultChildren(view.folders, view.bookmarks, vaultFolderId, view.layout);
+  // 結果留在元件裡（不是模組層的快取）：上鎖時這幾個輸入清空，解開的資料就跟著消失
+  const vaultRows = useMemo(
+    () =>
+      vaultSearching
+        ? searchVault(view.folders, view.bookmarks, view.layout, vaultQuery)
+        : vaultChildren(view.folders, view.bookmarks, vaultFolderId, view.layout),
+    [vaultSearching, vaultQuery, view.folders, view.bookmarks, view.layout, vaultFolderId],
+  );
   const vaultRowById = new Map(vaultRows.map((row) => [vaultChildId(row), row]));
   const vaultHits = vaultTagHits(view.bookmarks, view.layout, vaultQuery);
   // 一般的搜尋結果沒有群組；`#名稱` 的照樣畫出來
@@ -447,12 +446,13 @@ export function App() {
         groupOf: vaultGroupOf(view.layout),
       });
   const canArrangeVault = vaultStatus === 'unlocked' && !vaultSearching;
+  const vaultGridOp = (op: GridOp): void => {
+    void vault.gridApply(vaultFolderId, 1, op);
+  };
   const vaultList = useListBoard({
     board: vaultBoard,
     enabled: canArrangeVault,
-    apply: (op) => {
-      void vault.gridApply(vaultFolderId, 1, op);
-    },
+    apply: vaultGridOp,
     toFolder: (groupId) => {
       void vault.groupToFolder(groupId, 1);
     },
@@ -494,6 +494,81 @@ export function App() {
       }
     },
   });
+
+  const items = useItemActions({
+    notify,
+    reload,
+    vault,
+    onBatch: () => {
+      exitSelection();
+      exitVaultSelection();
+    },
+  });
+  useSlashToSearch();
+  useEscape(selecting || vaultSelecting, () => {
+    exitSelection();
+    exitVaultSelection();
+  });
+  const page = useCurrentPage(permission.granted === true);
+
+  const selectedTargets = selectedNodes.flatMap((node) => deleteTargetOf(index, node.id) ?? []);
+  const vaultTarget = (id: string): DeleteTarget | null => vaultDeleteTarget(view.folders, view.bookmarks, id);
+  const vaultSelectedTargets = (): DeleteTarget[] => [...vaultSelectedIds].flatMap((id) => vaultTarget(id) ?? []);
+
+  /** 多選時兩個空間都有的動作：全部開啟、刪除（刪除排最後） */
+  const batchActions = (
+    space: Tab,
+    urls: string[],
+    remove: (at: { x: number; y: number }) => void,
+    nothingToDelete = false,
+  ): SelectionAction[] => [
+    {
+      label: t('open_selected'),
+      icon: 'tabs',
+      disabled: urls.length === 0,
+      onPick: (x, y) => {
+        items.openMany(space, urls, { x, y }, true);
+      },
+    },
+    {
+      label: t('action_delete'),
+      icon: 'trash',
+      danger: true,
+      disabled: nothingToDelete,
+      onPick: (x, y) => {
+        remove({ x, y });
+      },
+    },
+  ];
+
+  /** 排序，並給「復原」：排過的順序是使用者自己拖出來的，按錯一下不該就沒了 */
+  const sortWith = (by: SortBy, sortable: Sortable[], before: string[], apply: (op: GridOp) => void): void => {
+    apply({ kind: 'arrange', order: sortedIds(sortable, by) });
+    notify(t('sorted_by', sortLabel(by)), {
+      label: t('action_undo'),
+      onClick: () => {
+        apply({ kind: 'arrange', order: before });
+      },
+    });
+  };
+
+  const fail = (cause: unknown): void => {
+    notify(cause instanceof Error ? cause.message : String(cause));
+  };
+
+  /** 「加入目前頁面」。讀不到目前的分頁（沒有權限、或是 about: 頁面）時整顆不出現 */
+  const addPageButton = (add: (current: { url: string; title: string }) => void, already: boolean) =>
+    page === null ? null : (
+      <IconButton
+        icon="page-plus"
+        label={t('add_page')}
+        hint={already ? t('add_page_already') : t('add_page_hint', page.title)}
+        disabled={already}
+        onClick={() => {
+          add(page);
+        }}
+      />
+    );
 
   if (error !== null) {
     return (
@@ -595,7 +670,30 @@ export function App() {
             state={vault.state}
             bookmarks={view.bookmarks}
             folders={view.folders}
-            layout={view.layout}
+            rows={vaultRows}
+            onItemKey={(event) =>
+              items.onItemKey(event, {
+                space: 'vault',
+                targetOf: vaultTarget,
+                selected: vaultSelecting ? vaultSelectedTargets() : null,
+                edit: (id, at) => {
+                  // 從全部裡面找：「查看缺的」列的不只是這個資料夾的
+                  const folder = view.folders.find((candidate) => candidate.id === id);
+                  const record = view.bookmarks.find((candidate) => candidate.id === id);
+                  if (folder !== undefined) {
+                    setVaultMenu({ kind: 'folder', folder, ...at, edit: true });
+                  } else if (record !== undefined) {
+                    setVaultMenu({ kind: 'bookmark', record, ...at, edit: true });
+                  }
+                },
+              })
+            }
+            addPage={addPageButton((current) => {
+              void request('vault/add', { ...current, folderId: vaultFolderId }).then(() => {
+                notify(t('page_added'));
+                void vault.reload();
+              }, fail);
+            }, vaultRows.some((row) => row.kind === 'bookmark' && row.record.url === page?.url))}
             density={settings.density}
             onOpenLink={openLink}
             onCreateFolder={(name, parentId) => {
@@ -715,6 +813,14 @@ export function App() {
                         : undefined
                     }
                   />
+                  {folderId === null
+                    ? null
+                    : addPageButton((current) => {
+                        void request('bookmarks/add', { parentId: folderId, ...current }).then(() => {
+                          notify(t('page_added'));
+                          reload();
+                        }, fail);
+                      }, folderNodes.some((node) => node.kind === 'link' && node.url === page?.url))}
                   {/* 放在麵包屑旁邊而不是底部工具列：它建在「目前這個資料夾」裡，
                       放在路徑旁邊才看得出那個「目前」是哪裡 */}
                   <IconButton
@@ -740,7 +846,7 @@ export function App() {
                     ...(folderId === null ? {} : { parentId: folderId }),
                     title: name,
                   }).then(reload, (cause: unknown) => {
-                    setMoveResult(cause instanceof Error ? cause.message : String(cause));
+                    notify(cause instanceof Error ? cause.message : String(cause));
                   });
                 }}
               />
@@ -755,20 +861,6 @@ export function App() {
                   setNoticeDismissed(true);
                 }}
               />
-            ) : null}
-
-            {openError !== null ? (
-              <div className="notice notice--warn">
-                <p>{t('bookmark_open_failed', openError)}</p>
-                <Button
-                  variant="ghost"
-                  onClick={() => {
-                    setOpenError(null);
-                  }}
-                >
-                  {t('action_close')}
-                </Button>
-              </div>
             ) : null}
 
             {selecting ? (
@@ -795,7 +887,24 @@ export function App() {
               nodes={nodes}
               density={settings.density}
               emptyMessage={
-                search !== null || missingNodes !== null ? t('search_no_match') : t('folder_no_bookmarks')
+                search !== null || missingNodes !== null ? (
+                  <SearchEmpty hint={search !== null} />
+                ) : (
+                  t('folder_no_bookmarks')
+                )
+              }
+              onItemKey={(event) =>
+                items.onItemKey(event, {
+                  space: 'bookmarks',
+                  targetOf: (id) => deleteTargetOf(index, id),
+                  selected: selecting ? selectedTargets : null,
+                  edit: (id, at) => {
+                    const node = index.byId.get(id);
+                    if (node !== undefined && index.parentOf.get(id) !== null) {
+                      setMenu({ node, ...at, edit: true });
+                    }
+                  },
+                })
               }
               onOpenFolder={(id) => {
                 setFolderId(id);
@@ -853,18 +962,9 @@ export function App() {
         提示浮在工具列上方，兩個分頁都看得到 —— 訊息要出現在**觸發它的那個畫面**上
         （從隱私空間觸發的「重新抓預覽圖」結果，不能只在書籤那一頁才看得到）。
       */}
-      {moveResult !== null || backfillResult !== null ? (
+      {toast !== null || backfillResult !== null ? (
         <div className="toast-slot">
-          {moveResult !== null ? (
-            <Toast
-              timeout={10_000}
-              onClose={() => {
-                setMoveResult(null);
-              }}
-            >
-              {moveResult}
-            </Toast>
-          ) : null}
+          {toast}
           {backfillResult !== null ? (
             <Toast
               timeout={3_000}
@@ -903,6 +1003,27 @@ export function App() {
           {...toolbarCommon}
           // 站在隱私空間按補抓，要抓的是隱私書籤（加密寫入），不是一般書籤
           backfillKind="vault/backfill"
+          onFind={(next) => {
+            setVaultQuery(next);
+            setMissing(null);
+          }}
+          onSort={
+            canArrangeVault && vaultMissing === undefined && vaultRows.length > 1
+              ? (by) => {
+                  const before = vaultRows.map(vaultChildId);
+                  sortWith(
+                    by,
+                    vaultRows.map((row) =>
+                      row.kind === 'folder'
+                        ? { id: row.folder.id, title: row.folder.name, addedAt: null }
+                        : { id: row.record.id, title: row.record.title, url: row.record.url, addedAt: row.record.createdAt },
+                    ),
+                    before,
+                    vaultGridOp,
+                  );
+                }
+              : undefined
+          }
           canSelect={vaultUnlocked}
           selectHint={t('gallery_select_hint')}
           selecting={vaultSelecting}
@@ -910,6 +1031,7 @@ export function App() {
           selectionActions={[
             {
               label: t('action_move_to'),
+              icon: 'folder-move',
               primary: true,
               onPick: (x, y) => {
                 setVaultFolderPicker({ x, y });
@@ -917,11 +1039,19 @@ export function App() {
             },
             {
               label: t('vault_export_to'),
+              icon: 'move-out',
               title: t('vault_export_to_hint'),
               onPick: (x, y) => {
                 setExportPicker({ x, y, ids: [...vaultSelectedIds] });
               },
             },
+            ...batchActions(
+              'vault',
+              view.bookmarks.filter((record) => vaultSelectedIds.has(record.id)).map((record) => record.url),
+              (at) => {
+                items.askDelete('vault', vaultSelectedTargets(), at, true);
+              },
+            ),
           ]}
           onToggleSelecting={() => {
             if (vaultSelecting) {
@@ -945,6 +1075,27 @@ export function App() {
         <Toolbar
           {...toolbarCommon}
           backfillKind="thumbs/backfill"
+          onFind={(next) => {
+            setQuery(next);
+            setMissing(null);
+          }}
+          onSort={
+            canArrange && folderNodes.length > 1
+              ? (by) => {
+                  sortWith(
+                    by,
+                    folderNodes.map((node) => ({
+                      id: node.id,
+                      title: node.title,
+                      url: node.kind === 'link' ? node.url : undefined,
+                      addedAt: node.dateAdded,
+                    })),
+                    nodes.map((node) => node.id),
+                    bookmarkGridOp,
+                  );
+                }
+              : undefined
+          }
           canSelect
           // 隱藏模式下提示文字也不能提到隱私空間
           selectHint={showTabs ? t('toolbar_select_hint') : t('gallery_select_hint')}
@@ -953,6 +1104,7 @@ export function App() {
           selectionActions={[
             {
               label: t('action_move_to'),
+              icon: 'folder-move',
               primary: true,
               onPick: (x, y) => {
                 setFolderPicker({ x, y });
@@ -962,6 +1114,7 @@ export function App() {
               ? [
                   {
                     label: t('row_import'),
+                    icon: 'move-in' as const,
                     // 資料夾整棵一起移入，所以只有「勾到的東西裡一個書籤都沒有」才無事可做
                     disabled: selectedLinkCount === 0,
                     title: selectedNodes.some((node) => node.kind === 'folder') ? t('row_import_folder_hint') : undefined,
@@ -971,6 +1124,14 @@ export function App() {
                   },
                 ]
               : []),
+            ...batchActions(
+              'bookmarks',
+              selectedNodes.flatMap((node) => (node.kind === 'link' ? [node.url] : [])),
+              (at) => {
+                items.askDelete('bookmarks', selectedTargets, at, true);
+              },
+              selectedTargets.length === 0,
+            ),
           ]}
           onToggleSelecting={() => {
             if (selecting) {
@@ -985,6 +1146,13 @@ export function App() {
       {menu !== null ? (
         <RowMenu
           target={menu}
+          permanent={index.parentOf.get(menu.node.id) === null}
+          onDelete={(node) => {
+            items.askDelete('bookmarks', [deleteTargetOf(index, node.id)].flatMap((target) => target ?? []), menu);
+          }}
+          onOpenAll={(urls) => {
+            items.openMany('bookmarks', urls, menu);
+          }}
           canMoveToVault={vaultUnlocked && !showingRoots}
           onClose={() => {
             setMenu(null);
@@ -993,12 +1161,10 @@ export function App() {
             openLink(url, newTab ? 'newTab' : 'current');
           }}
           onMoveToVault={(node) => {
-            if (node.kind === 'link') {
-              setPendingMove({ nodes: [node], x: menu.x, y: menu.y });
-            }
+            setPendingMove({ nodes: [node], x: menu.x, y: menu.y });
           }}
           onChanged={reload}
-          onNotice={setMoveResult}
+          onNotice={notify}
           reorder={bookmarkList.reorder(menu.node.id)}
           tag={(() => {
             const tag = bookmarkList.tagActions(menu.node.id);
@@ -1037,8 +1203,16 @@ export function App() {
           onExportTo={(id, x, y) => {
             setExportPicker({ x, y, ids: [id] });
           }}
-          onRemove={(id) => {
-            void vault.remove(id);
+          urls={
+            vaultMenu.kind === 'folder'
+              ? view.bookmarks.filter((record) => record.folderId === vaultMenu.folder.id).map((record) => record.url)
+              : []
+          }
+          onOpenAll={(urls) => {
+            items.openMany('vault', urls, vaultMenu);
+          }}
+          onDelete={(id) => {
+            items.askDelete('vault', [vaultTarget(id)].flatMap((target) => target ?? []), vaultMenu);
           }}
           onMoveToFolder={(id, folderId) => {
             void vault.moveToFolder(id, folderId);
@@ -1049,13 +1223,10 @@ export function App() {
           onRenameFolder={(id, name) => {
             void vault.renameFolder(id, name);
           }}
-          onDeleteFolder={(id) => {
-            void vault.deleteFolder(id);
-          }}
           onChanged={() => {
             void vault.reload();
           }}
-          onNotice={setMoveResult}
+          onNotice={notify}
           reorder={vaultList.reorder(vaultMenu.kind === 'bookmark' ? vaultMenu.record.id : vaultMenu.folder.id)}
           tag={(() => {
             if (!canArrangeVault) {
@@ -1079,6 +1250,7 @@ export function App() {
       ) : null}
 
       {tab === 'vault' ? vaultList.popovers : bookmarkList.popovers}
+      {items.popover}
 
       {folderPicker !== null ? (
         <FolderPicker
@@ -1094,7 +1266,7 @@ export function App() {
             exitSelection();
             void request('bookmarks/move-many', { ids, parentId }).then(
               (report) => {
-                setMoveResult(
+                notify(
                   report.failed === 0
                     ? t('moved_bookmarks', tn('unit_bookmarks', report.moved))
                     : t('moved_bookmarks_with_failures', tn('unit_bookmarks', report.moved), tn('unit_failed', report.failed)),
@@ -1102,7 +1274,7 @@ export function App() {
                 reload();
               },
               (cause: unknown) => {
-                setMoveResult(cause instanceof Error ? cause.message : String(cause));
+                notify(cause instanceof Error ? cause.message : String(cause));
               },
             );
           }}
@@ -1128,7 +1300,7 @@ export function App() {
             exitVaultSelection();
             void request('vault/move-many', { ids, folderId }).then(
               (report) => {
-                setMoveResult(
+                notify(
                   report.failed === 0
                     ? t('moved_items', tn('unit_items', report.done))
                     : t('moved_items_with_failures', tn('unit_items', report.done), tn('unit_failed', report.failed)),
@@ -1136,7 +1308,7 @@ export function App() {
                 void vault.reload();
               },
               (cause: unknown) => {
-                setMoveResult(cause instanceof Error ? cause.message : String(cause));
+                notify(cause instanceof Error ? cause.message : String(cause));
               },
             );
           }}
@@ -1157,7 +1329,7 @@ export function App() {
             exitVaultSelection();
             void request('vault/export-many', { ids, parentId }).then(
               (report) => {
-                setMoveResult(
+                notify(
                   // 「項目」而不是「書籤」：一個項目可能是整個資料夾（連同子樹）
                   report.failed === 0
                     ? t('exported_items', tn('unit_items', report.done))
@@ -1166,7 +1338,7 @@ export function App() {
                 reload();
               },
               (cause: unknown) => {
-                setMoveResult(cause instanceof Error ? cause.message : String(cause));
+                notify(cause instanceof Error ? cause.message : String(cause));
               },
             );
           }}
@@ -1223,10 +1395,10 @@ export function App() {
             const ids = targets.map((node) => node.id);
             const first = ids[0];
             if (ids.length === 1 && first !== undefined) {
-              void vault.moveIn(first, purgeHistory).then(setMoveResult);
+              void vault.moveIn(first, purgeHistory).then(notify);
               return;
             }
-            void vault.moveInMany(ids, purgeHistory).then(setMoveResult);
+            void vault.moveInMany(ids, purgeHistory).then(notify);
           }}
         />
       ) : null}

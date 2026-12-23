@@ -12,7 +12,7 @@ import {
   type GridOp,
 } from '@/shared/board';
 import { indexOfId, readingOrder, unmoved } from '@/shared/grid';
-import { nextColor, sameName, tagMatches, type GroupInfo } from '@/shared/groups';
+import { nextColor, restoreGroups, sameName, tagMatches, type GroupInfo } from '@/shared/groups';
 import { t } from '@/shared/i18n';
 import { isPreviewableUrl } from '@/shared/url';
 import { getSettings } from '@/storage/settings';
@@ -334,6 +334,53 @@ async function forget(folderId: string, ids: ReadonlySet<string>): Promise<void>
       .filter((group) => group.members.length > 0),
     updatedAt: Date.now(),
     deviceId: await deviceId(),
+  });
+}
+
+/** 刪除前記下來的版面，給復原用 */
+export interface GridSnapshot {
+  folderId: string;
+  columns: number;
+  groups: StoredGroup[];
+}
+
+export async function gridsFor(folderIds: readonly string[]): Promise<GridSnapshot[]> {
+  return exclusive(async () => {
+    const out: GridSnapshot[] = [];
+    for (const folderId of folderIds) {
+      const doc = await readDoc(folderId);
+      if (doc !== null) {
+        out.push({ folderId, columns: doc.columns, groups: doc.groups });
+      }
+    }
+    return out;
+  });
+}
+
+/**
+ * 復原刪除之後把群組接回來。`ids` 是「舊 id → 重建後的 id」。
+ *
+ * 排在佇列裡：刪除觸發的 `onRemoved` 清理（`forget`）也在同一個佇列，先到的先做完，
+ * 這裡讀到的一定是清理過的那一份。
+ */
+export async function restoreGrids(snapshots: readonly GridSnapshot[], ids: ReadonlyMap<string, string>): Promise<void> {
+  return exclusive(async () => {
+    for (const snapshot of snapshots) {
+      const folderId = ids.get(snapshot.folderId) ?? snapshot.folderId;
+      const doc = await readDoc(folderId);
+      const recreated = folderId !== snapshot.folderId;
+      const groups = restoreGroups(snapshot.groups, doc?.groups ?? [], ids);
+      if (groups === null && !recreated) {
+        continue;
+      }
+      await write(folderId, {
+        v: 1,
+        columns: recreated ? snapshot.columns : (doc?.columns ?? snapshot.columns),
+        groups: groups ?? [],
+        updatedAt: Date.now(),
+        deviceId: await deviceId(),
+      });
+    }
   });
 }
 

@@ -264,6 +264,15 @@
   white-space: nowrap;
 }
 
+/* 動作整組一起換行：主要按鈕不會單獨掉到第二行 */
+.selbar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-left: auto;
+}
+
 .selbar__all {
   color: var(--accent);
 }
@@ -478,6 +487,16 @@
   gap: 3px;
   padding: 6px;
   background: var(--surface-2);
+}
+
+/* 不到 4 個時由有的那幾個填滿，不留空白的格子：一個占整塊、兩個左右各半、三個時第一個占左半 */
+.gcard__mosaic--1 .gcard__tile {
+  grid-area: 1 / 1 / -1 / -1;
+}
+
+.gcard__mosaic--2 .gcard__tile,
+.gcard__mosaic--3 .gcard__tile:first-child {
+  grid-row: 1 / -1;
 }
 
 .cell:hover .gcard__mosaic {

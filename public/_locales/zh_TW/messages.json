@@ -586,9 +586,6 @@
   "folder_name_label": {
     "message": "新資料夾名稱"
   },
-  "folder_name_label_edit": {
-    "message": "資料夾名稱"
-  },
   "folders_loading": {
     "message": "載入資料夾…"
   },
@@ -604,19 +601,13 @@
   "new_folder_root_note": {
     "message": "最上層不能直接建，會放進「其他書籤」。"
   },
-  "bookmark_name_label": {
-    "message": "書籤名稱"
-  },
   "delete_confirm_named": {
-    "message": "刪除「$NAME$」",
+    "message": "刪除「$NAME$」？",
     "placeholders": {
       "name": {
         "content": "$1"
       }
     }
-  },
-  "delete_confirm_folder_suffix": {
-    "message": "及其中所有內容？"
   },
   "tab_bookmarks": {
     "message": "書籤"
@@ -745,7 +736,7 @@
     "message": "授予權限"
   },
   "permission_dismiss": {
-    "message": "先不要，繼續使用色卡"
+    "message": "先不要"
   },
   "group_not_found": {
     "message": "找不到這個群組（可能已經在別處解散了）"
@@ -1129,14 +1120,8 @@
   "vault_destroy_action": {
     "message": "刪除整個隱私空間…"
   },
-  "vault_bookmark_name_label": {
-    "message": "隱私書籤名稱"
-  },
   "vault_delete_folder_note": {
     "message": "資料夾裡的書籤與子資料夾會移到上一層，不會一起刪掉。"
-  },
-  "vault_delete_bookmark_note": {
-    "message": "直接刪除，不會還原成一般書籤。"
   },
   "vault_refresh_thumb_hint": {
     "message": "刪掉現有預覽圖並重新抓，結果會以主密碼加密。頁面開著時品質最好。"
@@ -1854,9 +1839,6 @@
   "vault_search_placeholder": {
     "message": "搜尋隱私書籤…"
   },
-  "search_tag_hint": {
-    "message": "打 #名稱 可以找出所有資料夾裡這個 tag 的書籤"
-  },
   "group_tag_search_hint": {
     "message": "點一下開啟這個群組所在的資料夾"
   },
@@ -2255,5 +2237,178 @@
   },
   "sync_example_footnote_2": {
     "message": "它只出現在 Firefox 自己的書籤選單與書籤管理員，書籤預覽的側邊欄裡看不到。"
+  },
+  "action_undo": {
+    "message": "復原"
+  },
+  "action_edit": {
+    "message": "編輯…"
+  },
+  "edit_name": {
+    "message": "名稱"
+  },
+  "edit_url": {
+    "message": "網址"
+  },
+  "edit_url_invalid": {
+    "message": "這不是可以加入書籤的網址。請輸入 http 或 https 的網址。"
+  },
+  "deleted_named": {
+    "message": "已刪除「$NAME$」。",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "deleted_items": {
+    "message": "已刪除 $ITEMS$。",
+    "placeholders": {
+      "items": {
+        "content": "$1"
+      }
+    }
+  },
+  "delete_folder_note": {
+    "message": "資料夾裡的所有內容會一起刪除。"
+  },
+  "undo_done": {
+    "message": "已復原。"
+  },
+  "undo_expired": {
+    "message": "來不及復原了：刪除超過一分鐘，或之後又刪了別的東西。"
+  },
+  "undo_partial": {
+    "message": "已復原，但有 $COUNT$ 個放不回去。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "open_all": {
+    "message": "全部開啟（$COUNT$）",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "open_all_hint": {
+    "message": "把直接放在這個資料夾裡的書籤，各開一個背景分頁"
+  },
+  "open_all_confirm": {
+    "message": "要一次開啟 $COUNT$ 個分頁嗎？",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "open_all_go": {
+    "message": "全部開啟"
+  },
+  "open_selected": {
+    "message": "在新分頁開啟"
+  },
+  "sort_open": {
+    "message": "排序這個資料夾…"
+  },
+  "sort_hint": {
+    "message": "把這個資料夾重新排一次，之後照樣可以自己拖"
+  },
+  "sort_title": {
+    "message": "排序方式"
+  },
+  "sort_name": {
+    "message": "名稱"
+  },
+  "sort_newest": {
+    "message": "最近加入的在前"
+  },
+  "sort_oldest": {
+    "message": "最早加入的在前"
+  },
+  "sort_site": {
+    "message": "網站"
+  },
+  "sorted_by": {
+    "message": "已排序：$ORDER$。",
+    "placeholders": {
+      "order": {
+        "content": "$1"
+      }
+    }
+  },
+  "find_recent": {
+    "message": "最近加入的"
+  },
+  "find_recent_hint": {
+    "message": "列出 $DAYS$ 天內加入的書籤，新的在前",
+    "placeholders": {
+      "days": {
+        "content": "$1"
+      }
+    }
+  },
+  "find_duplicates": {
+    "message": "重複的書籤"
+  },
+  "find_duplicates_hint": {
+    "message": "列出同一個網址收了兩次以上的書籤"
+  },
+  "search_syntax_hint": {
+    "message": "還可以這樣找：site:github.com、in:資料夾名稱、\"整段文字\"、-不要的字、#標籤"
+  },
+  "add_page": {
+    "message": "加入目前頁面"
+  },
+  "add_page_hint": {
+    "message": "把「$TITLE$」加到這個資料夾",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      }
+    }
+  },
+  "add_page_already": {
+    "message": "目前頁面已經在這個資料夾裡了"
+  },
+  "page_added": {
+    "message": "已加入目前頁面。"
+  },
+  "options_nav_appearance": {
+    "message": "外觀"
+  },
+  "options_theme_label": {
+    "message": "主題"
+  },
+  "options_theme_desc": {
+    "message": "側邊欄、全頁瀏覽與設定頁共用。"
+  },
+  "theme_auto": {
+    "message": "自動"
+  },
+  "theme_light": {
+    "message": "淺色"
+  },
+  "theme_dark": {
+    "message": "深色"
+  },
+  "delete_confirm_many": {
+    "message": "刪除 $ITEMS$？",
+    "placeholders": {
+      "items": {
+        "content": "$1"
+      }
+    }
+  },
+  "open_all_failed": {
+    "message": "有些網址 Firefox 不讓擴充套件開啟：$FAILED$。",
+    "placeholders": {
+      "failed": {
+        "content": "$1"
+      }
+    }
   }
 }

@@ -1,6 +1,7 @@
 import { broadcast, serve } from '@/shared/messages';
 import { initSyncFolderCache } from '@/storage/bookmark-store';
-import { getSettings, patchSettings } from '@/storage/settings';
+import { getSettings, isBlocked, patchSettings } from '@/storage/settings';
+import { hostnameOf } from '@/shared/url';
 import { clearSiteImageStats } from '@/storage/site-image-stats';
 import { getThumb, pruneOlderThan, usage } from '@/storage/thumbs-db';
 import { VAULT_THUMB_PREFIX } from '@/shared/url';
@@ -19,9 +20,11 @@ import {
 } from './bookmark-grid';
 import { mergeIntoNewFolder as mergeBookmarksIntoFolder, reorderBookmarks } from './bookmark-order';
 import { collectFolderChoices, collectRoots } from './bookmark-tree';
+import { deleteBookmarks, undoDeleteBookmarks } from './bookmark-remove';
 import { startBookmarkWatcher } from './bookmark-watcher';
 import { startCapturePipeline, startPermissionWatcher } from './capture';
 import { registerPickCoverMenu } from './pick-cover';
+import { assertNotSyncFolder } from './sync-folder-guard';
 import {
   refreshThumbnail,
   refreshVaultThumbnail,
@@ -34,7 +37,6 @@ import {
   createFolder,
   createVault,
   deleteEverything,
-  deleteFolder,
   exportBackup,
   exportManyToNative,
   exportToNative,
@@ -58,8 +60,10 @@ import {
   moveManyToFolder,
   readVaultThumb,
   regenerateRecoveryKey,
-  removeBookmark,
-  renameBookmark,
+  addBookmark,
+  removeMany,
+  undoRemove,
+  updateBookmark,
   renameFolder,
   revealRecoveryKey,
   unlockVault,
@@ -135,17 +139,33 @@ serve({
     await browser.tabs.create({ url, active: where === 'newTab' });
   },
 
-  'bookmarks/rename': async ({ id, title }) => {
-    await browser.bookmarks.update(id, { title });
-  },
-  'bookmarks/delete': async ({ id }) => {
-    // `remove` 只刪得掉空資料夾（有內容時直接丟錯）；資料夾一律整棵刪 —— 確認提示已經說了會連同裡面一起刪
-    const [node] = await browser.bookmarks.get(id);
-    if (node !== undefined && node.url === undefined) {
-      await browser.bookmarks.removeTree(id);
-      return;
+  'bookmarks/open-many': async ({ urls }) => {
+    // 一個一個開，分頁的順序才會和清單一樣；都開在背景，不搶走目前這一頁
+    let failed = 0;
+    for (const url of urls) {
+      try {
+        await browser.tabs.create({ url, active: false });
+      } catch {
+        // `file:` 之類 Firefox 不讓擴充套件開；其餘的照開
+        failed += 1;
+      }
     }
-    await browser.bookmarks.remove(id);
+    return { failed };
+  },
+
+  'bookmarks/update': async ({ id, title, url }) => {
+    await assertNotSyncFolder(id);
+    await browser.bookmarks.update(id, {
+      ...(title === undefined ? {} : { title }),
+      ...(url === undefined ? {} : { url }),
+    });
+  },
+  'bookmarks/delete': async ({ ids }) => deleteBookmarks(ids),
+  'bookmarks/undo-delete': async ({ undo }) => undoDeleteBookmarks(undo),
+  'bookmarks/add': async ({ parentId, title, url }) => {
+    await assertNotSyncFolder(parentId);
+    // 預覽圖不必在這裡抓：`onCreated` 看到這一頁正開著就會抓（`capture.ts`）
+    await browser.bookmarks.create({ parentId, title, url });
   },
   'bookmarks/move': async ({ id, parentId }) => {
     await browser.bookmarks.move(id, { parentId });
@@ -267,8 +287,18 @@ serve({
     const result = await importManyNativeBookmarks(bookmarkIds, purgeHistory);
     return { state: await announceVault(), ...result };
   },
-  'vault/rename': async ({ id, title }) => {
-    await renameBookmark(id, title);
+  'vault/update': async ({ id, ...change }) => {
+    await updateBookmark(id, change);
+    return announceVault();
+  },
+  'vault/add': async ({ title, url, folderId }) => {
+    const id = await addBookmark(title, url, folderId);
+    // 這一頁正開著，抓得到最好的預覽圖。不等它：抓不到也不該讓「加入」看起來失敗
+    // 這是自動擷取，不是使用者按「重新抓」，所以照樣守「不擷取的網域」與總開關
+    const settings = await getSettings();
+    if (settings.captureEnabled && !isBlocked(hostnameOf(url), settings.captureBlocklist)) {
+      void refreshVaultThumbnail(id).catch(() => undefined);
+    }
     return announceVault();
   },
   'vault/refresh-thumb': async ({ id }) => acted(refreshVaultThumbnail(id)),
@@ -276,7 +306,6 @@ serve({
   'vault/folders': async () => listFolders(),
   'vault/folder-create': async ({ name, parentId }) => acted(createFolder(name, parentId)),
   'vault/folder-rename': async ({ id, name }) => acted(renameFolder(id, name)),
-  'vault/folder-delete': async ({ id }) => acted(deleteFolder(id)),
   'vault/folder-move': async ({ id, parentId }) => acted(moveFolderToParent(id, parentId)),
   'vault/move': async ({ id, folderId }) => acted(moveBookmarkToFolder(id, folderId)),
   'vault/layout': async () => readLayout(),
@@ -318,8 +347,13 @@ serve({
     return { state: await announceVault(), ...result };
   },
   'vault/move-many': async ({ ids, folderId }) => acted(moveManyToFolder(ids, folderId)),
-  'vault/remove': async ({ id }) => {
-    await removeBookmark(id);
+  'vault/delete': async ({ ids }) => {
+    const report = await removeMany(ids);
+    await announceVault();
+    return report;
+  },
+  'vault/undo-delete': async ({ undo }) => {
+    await undoRemove(undo);
     return announceVault();
   },
   'vault/destroy': async () => {

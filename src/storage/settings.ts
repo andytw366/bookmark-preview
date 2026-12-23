@@ -11,6 +11,7 @@ export const DEFAULT_SETTINGS: Settings = {
   captureBlocklist: [],
   thumbMaxAgeDays: 14,
   density: 'card',
+  theme: 'auto',
   autoLockMinutes: 5,
   vaultEntry: 'hidden',
   vaultTrigger: DEFAULT_VAULT_TRIGGER,

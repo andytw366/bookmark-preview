@@ -2,16 +2,17 @@ import { useState } from 'react';
 import { request } from '@/shared/messages';
 import type { PrivateBookmark, PrivateFolder } from '@/shared/types';
 import { vaultThumbKey } from '@/shared/url';
-import { Button } from '../../ui/Button';
 import { Menu, MenuHeader, MenuItem, MenuSeparator } from '../../ui/Menu';
+import { EditForm } from './EditForm';
 import { PreviewModeItem } from './PreviewModeItem';
 import { ReorderItems, type ReorderActions } from './ReorderItems';
 import { TagItems, type TagActions } from './TagItems';
 import { t } from '@/shared/i18n';
 
+/** `edit`：直接打開編輯（F2），不經過選單 */
 export type VaultMenuTarget =
-  | { kind: 'bookmark'; record: PrivateBookmark; x: number; y: number }
-  | { kind: 'folder'; folder: PrivateFolder; x: number; y: number };
+  | { kind: 'bookmark'; record: PrivateBookmark; x: number; y: number; edit?: true }
+  | { kind: 'folder'; folder: PrivateFolder; x: number; y: number; edit?: true };
 
 interface VaultRowMenuProps {
   target: VaultMenuTarget;
@@ -21,12 +22,14 @@ interface VaultRowMenuProps {
   onMoveOut: (id: string) => void;
   /** 移出並自己挑落點；不用這個時走設定裡的預設資料夾 */
   onExportTo: (id: string, x: number, y: number) => void;
-  onRemove: (id: string) => void;
+  onDelete: (id: string) => void;
+  onOpenAll: (urls: string[]) => void;
+  /** 目標是資料夾時，直接放在裡面的書籤網址 */
+  urls: string[];
   onMoveToFolder: (id: string, folderId: string | null) => void;
   /** 搬移資料夾本身。不能與 `onMoveToFolder` 共用：那條路送的是搬書籤的訊息 */
   onMoveFolder: (id: string, parentId: string | null) => void;
   onRenameFolder: (id: string, name: string) => void;
-  onDeleteFolder: (id: string) => void;
   /** 重新命名書籤成功後要重讀清單 */
   onChanged: () => void;
   onNotice: (message: string) => void;
@@ -73,7 +76,7 @@ function flatten(
  * 隱私空間裡的右鍵選單，書籤與資料夾共用一個元件（以 target.kind 分流）。
  *
  * 為什麼不直接用 `RowMenu`：隱私書籤**不在 Firefox 的書籤樹裡**，
- * 所以那邊的每一個操作（`bookmarks/rename`、`bookmarks/move`、
+ * 所以那邊的每一個操作（`bookmarks/update`、`bookmarks/move`、
  * `bookmarks/delete`）都不適用 —— 它們認的是原生書籤 ID。這裡的每一項
  * 都得走 vault 專屬訊息，由背景頁在解鎖狀態下改動加密資料。
  */
@@ -84,66 +87,41 @@ export function VaultRowMenu({
   onOpen,
   onMoveOut,
   onExportTo,
-  onRemove,
+  onDelete,
+  onOpenAll,
+  urls,
   onMoveToFolder,
   onMoveFolder,
   onRenameFolder,
-  onDeleteFolder,
   onChanged,
   onNotice,
   reorder,
   tag,
 }: VaultRowMenuProps) {
   const initialName = target.kind === 'bookmark' ? target.record.title : target.folder.name;
-  const [renaming, setRenaming] = useState(false);
-  const [name, setName] = useState(initialName);
+  const [editing, setEditing] = useState(target.edit === true);
   const [choosingFolder, setChoosingFolder] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
 
-  if (renaming) {
+  if (editing) {
     return (
-      <Menu x={target.x} y={target.y} onClose={onClose}>
-        <form
-          className="menu__form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const next = name.trim();
-            if (next === '' || next === initialName) {
-              onClose();
-              return;
+      <EditForm
+        x={target.x}
+        y={target.y}
+        title={initialName}
+        url={target.kind === 'bookmark' ? target.record.url : undefined}
+        onClose={onClose}
+        onSave={(change) => {
+          if (target.kind === 'folder') {
+            if (change.title !== undefined) {
+              onRenameFolder(target.folder.id, change.title);
             }
-            if (target.kind === 'folder') {
-              onRenameFolder(target.folder.id, next);
-              onClose();
-              return;
-            }
-            void request('vault/rename', { id: target.record.id, title: next }).then(
-              () => {
-                onChanged();
-                onClose();
-              },
-              (cause: unknown) => {
-                onNotice(cause instanceof Error ? cause.message : String(cause));
-                onClose();
-              },
-            );
-          }}
-        >
-          <input
-            className="input"
-            value={name}
-            autoFocus
-            data-autofocus=""
-            onChange={(event) => {
-              setName(event.target.value);
-            }}
-            aria-label={target.kind === 'folder' ? t('folder_name_label_edit') : t('vault_bookmark_name_label')}
-          />
-          <Button type="submit" variant="primary">
-            {t('action_save')}
-          </Button>
-        </form>
-      </Menu>
+            return;
+          }
+          void request('vault/update', { id: target.record.id, ...change }).then(onChanged, (cause: unknown) => {
+            onNotice(cause instanceof Error ? cause.message : String(cause));
+          });
+        }}
+      />
     );
   }
 
@@ -184,35 +162,6 @@ export function VaultRowMenu({
             }}
           />
         ))}
-      </Menu>
-    );
-  }
-
-  if (confirmDelete) {
-    const isFolder = target.kind === 'folder';
-    return (
-      <Menu x={target.x} y={target.y} variant="prompt" onClose={onClose}>
-        <p className="menu__title">{t('delete_confirm_named', initialName || t('folder_untitled'))}</p>
-        <p className="menu__note">{isFolder ? t('vault_delete_folder_note') : t('vault_delete_bookmark_note')}</p>
-        {/* 焦點給「取消」，理由同 RowMenu：連按兩次 Enter 不該就刪掉東西 */}
-        <div className="menu__actions">
-          <Button variant="ghost" data-autofocus="" onClick={onClose}>
-            {t('action_cancel')}
-          </Button>
-          <Button
-            variant="danger"
-            onClick={() => {
-              if (target.kind === 'folder') {
-                onDeleteFolder(target.folder.id);
-              } else {
-                onRemove(target.record.id);
-              }
-              onClose();
-            }}
-          >
-            {t('action_delete_confirm')}
-          </Button>
-        </div>
       </Menu>
     );
   }
@@ -266,13 +215,27 @@ export function VaultRowMenu({
           />
           <MenuSeparator />
         </>
-      ) : null}
+      ) : (
+        <>
+          <MenuItem
+            icon="tabs"
+            label={t('open_all', urls.length)}
+            title={t('open_all_hint')}
+            disabled={urls.length === 0}
+            onClick={() => {
+              onClose();
+              onOpenAll(urls);
+            }}
+          />
+          <MenuSeparator />
+        </>
+      )}
 
       <MenuItem
         icon="rename"
-        label={t('action_rename')}
+        label={target.kind === 'folder' ? t('action_rename') : t('action_edit')}
         onClick={() => {
-          setRenaming(true);
+          setEditing(true);
         }}
       />
       {/* 資料夾也能搬 —— 多選已經可以勾它了，單筆選單沒有反而不一致 */}
@@ -316,7 +279,8 @@ export function VaultRowMenu({
         label={t('action_delete')}
         danger
         onClick={() => {
-          setConfirmDelete(true);
+          onClose();
+          onDelete(targetId);
         }}
       />
     </Menu>

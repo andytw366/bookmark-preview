@@ -6,6 +6,9 @@ import './options.css';
 import { Options } from './Options';
 import { t } from '@/shared/i18n';
 import { applyDocumentLocale } from '@/shared/document-locale';
+import { initTheme } from '@/shared/theme';
+
+initTheme();
 
 applyDocumentLocale(t('page_title_options'));
 

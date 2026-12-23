@@ -1,3 +1,4 @@
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import type { BookmarkNode, Density, OpenTarget } from '@/shared/types';
 import { useListNav } from '../hooks/useListNav';
 import { useVirtualRows } from '../hooks/useVirtualRows';
@@ -9,7 +10,7 @@ import { ListCell } from './ListCell';
 interface BookmarkListProps {
   nodes: BookmarkNode[];
   density: Density;
-  emptyMessage: string;
+  emptyMessage: ReactNode;
   onOpenFolder: (folderId: string) => void;
   onOpenLink: (url: string, where: OpenTarget) => void;
   onMoveToVault?: ((node: BookmarkNode, x: number, y: number) => void) | undefined;
@@ -38,6 +39,8 @@ interface BookmarkListProps {
   highlight?: string | undefined;
   /** 搜尋結果的第二行：這一筆在哪個資料夾。不是搜尋結果就不傳 */
   locationOf?: ((node: BookmarkNode) => string | undefined) | undefined;
+  /** 清單上的 Delete／F2。處理了就回 true */
+  onItemKey: (event: ReactKeyboardEvent<HTMLElement>) => boolean;
 }
 
 /**
@@ -65,6 +68,7 @@ export function BookmarkList({
   activeId,
   highlight,
   locationOf,
+  onItemKey,
 }: BookmarkListProps) {
   // hook 不能寫在 early return 後面，所以擺在空清單那個分支之前
   const virtual = useVirtualRows({
@@ -91,13 +95,17 @@ export function BookmarkList({
   );
 
   if (nodes.length === 0) {
-    return <p className="empty">{emptyMessage}</p>;
+    return <div className="empty">{emptyMessage}</div>;
   }
 
   return (
     <div
       ref={virtual.ref}
-      onKeyDown={grouping === undefined ? nav.onKeyDown : grouping.board.onKeyDown(nav.onKeyDown)}
+      onKeyDown={(event) => {
+        if (!onItemKey(event)) {
+          (grouping === undefined ? nav.onKeyDown : grouping.board.onKeyDown(nav.onKeyDown))(event);
+        }
+      }}
       {...grouping?.drag.gridProps}
       className={`list list--${density}${grouping?.drag.dragging === true ? ' list--dragging' : ''}`}
       // 用 padding 而不是墊兩個空 div：`.list` 有 gap，空 div 會多出兩道間距，

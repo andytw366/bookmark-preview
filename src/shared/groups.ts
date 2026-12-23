@@ -80,3 +80,39 @@ export function tagMatches(groupName: string, needle: string): boolean {
   const name = normalizeName(groupName);
   return name !== '' && name.startsWith(normalizeName(needle));
 }
+
+/**
+ * 復原刪除之後的群組：把重建的書籤（`ids`：舊 id → 新 id）放回它們原本的群組。
+ *
+ * 群組還在就用現在的名稱與顏色（這段時間可能改過），只把成員照原本的相對順序插回去；
+ * 群組因為成員刪光而消失的就整個補回來。沒有任何一個成員是重建的群組不動。都不必動時回 null。
+ */
+export function restoreGroups<G extends GroupInfo & { members: string[] }>(
+  before: readonly G[],
+  now: readonly G[],
+  ids: ReadonlyMap<string, string>,
+): G[] | null {
+  const out = [...now];
+  let changed = false;
+  for (const old of before) {
+    if (!old.members.some((id) => ids.has(id))) {
+      continue;
+    }
+    changed = true;
+    const at = out.findIndex((group) => group.id === old.id);
+    const current = out[at];
+    const present = new Set(current?.members);
+    const members = old.members.flatMap((id) => {
+      const restored = ids.get(id);
+      return restored !== undefined ? [restored] : present.has(id) ? [id] : [];
+    });
+    const known = new Set(members);
+    const merged = [...members, ...(current?.members.filter((id) => !known.has(id)) ?? [])];
+    if (current === undefined) {
+      out.push({ ...old, members: merged });
+    } else {
+      out[at] = { ...current, members: merged };
+    }
+  }
+  return changed ? out : null;
+}

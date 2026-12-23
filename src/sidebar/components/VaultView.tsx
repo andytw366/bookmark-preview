@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import type {
   Density,
   OpenTarget,
@@ -7,13 +7,13 @@ import type {
   VaultState,
 } from '@/shared/types';
 import { hostnameOf } from '@/shared/url';
-import { vaultChildId, vaultChildren, type VaultLayout } from '@/shared/vault-layout';
+import { vaultChildId, type VaultChild } from '@/shared/vault-layout';
 import type { GridDrag } from '../../gallery/useGridDrag';
 import type { ListBoard } from '../hooks/useListBoard';
 import { useListNav } from '../hooks/useListNav';
 import { useVirtualRows } from '../hooks/useVirtualRows';
 import { contextMenuHandlers } from '../lib/keys';
-import { searchVault, vaultPathTo } from '../lib/vault-tree';
+import { vaultPathTo } from '../lib/vault-tree';
 import { IconButton } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { CheckMark } from '../../ui/Toggles';
@@ -22,14 +22,13 @@ import { Highlight } from './Highlight';
 import { ListCell } from './ListCell';
 import { NewFolderForm } from './NewFolderForm';
 import { SearchBar } from './SearchBar';
+import { SearchEmpty } from './SearchEmpty';
 import { FolderThumb } from './Thumb';
 import { VaultThumb } from './VaultThumb';
 import { t, tn } from '@/shared/i18n';
 
 /** 資料夾與書籤在畫面上是同一份清單，只是原本分兩段畫 */
-type VaultRow =
-  | { kind: 'folder'; folder: PrivateFolder }
-  | { kind: 'bookmark'; record: PrivateBookmark };
+export type VaultRow = VaultChild<PrivateFolder, PrivateBookmark>;
 
 /** 還沒量到的列高用這個估。與 `BookmarkList` 同一組值，兩邊的列是同一套樣式 */
 const ESTIMATE: Record<Density, number> = { card: 170, row: 52, text: 44 };
@@ -38,8 +37,8 @@ interface VaultViewProps {
   state: Extract<VaultState, { status: 'unlocked' }>;
   bookmarks: PrivateBookmark[];
   folders: PrivateFolder[];
-  /** 版面（順序與群組）。搜尋要用它找 `#名稱` */
-  layout: VaultLayout;
+  /** 這一層的內容，或搜尋結果（App 算好：建版面用的是同一份，不必在這裡再搜一次） */
+  rows: VaultRow[];
   density: Density;
   onOpenLink: (url: string, where: OpenTarget) => void;
   onCreateFolder: (name: string, parentId: string | null) => void;
@@ -56,7 +55,7 @@ interface VaultViewProps {
   onQueryChange: (query: string) => void;
   /**
    * 群組與拖拽（第 4 期）。一般的搜尋結果不傳（順序沒有意義）；`#名稱` 的搜尋結果傳一份不能拖、
-   * 只畫出群組的（App 用同一份 `searchVault` 建）。
+   * 只畫出群組的。
    */
   grouping?: { board: ListBoard; drag: GridDrag } | undefined;
   /** 右鍵選單正開在哪一列（留外框） */
@@ -66,13 +65,17 @@ interface VaultViewProps {
   /** 補抓完的「查看缺的」：只列出這些隱私書籤（跨資料夾、不能排） */
   onlyIds?: ReadonlySet<string> | undefined;
   onClearOnly?: (() => void) | undefined;
+  /** 清單上的 Delete／F2。處理了就回 true */
+  onItemKey: (event: ReactKeyboardEvent<HTMLElement>) => boolean;
+  /** 「加入目前頁面」的按鈕（App 決定出不出現） */
+  addPage?: ReactNode;
 }
 
 export function VaultView({
   state,
   bookmarks,
   folders,
-  layout,
+  rows: given,
   density,
   onOpenLink,
   onCreateFolder,
@@ -90,6 +93,8 @@ export function VaultView({
   selectAll,
   onlyIds,
   onClearOnly,
+  onItemKey,
+  addPage,
 }: VaultViewProps) {
   const [creatingFolder, setCreatingFolder] = useState(false);
   const parentId = folders.find((folder) => folder.id === folderId)?.parentId ?? null;
@@ -113,11 +118,9 @@ export function VaultView({
    * 而且「先資料夾後書籤」本來就是同一份清單的順序，只是原本分兩段畫。
    */
   const filtered = onlyIds !== undefined && !searching;
-  const listed: VaultRow[] = searching
-    ? searchVault(folders, bookmarks, layout, query)
-    : filtered
-      ? bookmarks.filter((record) => onlyIds.has(record.id)).map((record) => ({ kind: 'bookmark' as const, record }))
-      : vaultChildren(folders, bookmarks, folderId, layout);
+  const listed: VaultRow[] = filtered
+    ? bookmarks.filter((record) => onlyIds.has(record.id)).map((record) => ({ kind: 'bookmark' as const, record }))
+    : given;
   // 有版面時照版面的順序（群組聚成連續的幾列）；App 建版面用的是同一份清單
   const byId = new Map(listed.map((row) => [vaultChildId(row), row]));
   const rows: VaultRow[] =
@@ -325,6 +328,7 @@ export function VaultView({
               />
             </>
           )}
+          {searching || filtered ? null : addPage}
           {searching || filtered ? null : (
             <IconButton
               icon="folder-plus"
@@ -352,13 +356,17 @@ export function VaultView({
       <main className="body">
         {selecting ? selectAll : null}
         {(searching || filtered) && rows.length === 0 ? (
-          <p className="empty">{t('search_no_match')}</p>
+          <SearchEmpty hint={searching} />
         ) : !searching && empty ? (
           <p className="empty">{folderId === null ? t('vault_empty_hint') : t('folder_empty')}</p>
         ) : (
           <div
             ref={virtual.ref}
-            onKeyDown={listGrouping === undefined ? nav.onKeyDown : listGrouping.board.onKeyDown(nav.onKeyDown)}
+            onKeyDown={(event) => {
+              if (!onItemKey(event)) {
+                (listGrouping === undefined ? nav.onKeyDown : listGrouping.board.onKeyDown(nav.onKeyDown))(event);
+              }
+            }}
             {...listGrouping?.drag.gridProps}
             className={`list list--${density}${listGrouping?.drag.dragging === true ? ' list--dragging' : ''}`}
             // 墊高用 padding 而不是墊兩個空 div：多出來的元素會讓內容比計算出來的位置偏移幾個像素

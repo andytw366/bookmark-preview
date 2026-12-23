@@ -31,7 +31,7 @@ export function ListCell({
     .filter((part) => part !== '')
     .join(' ');
   return (
-    <div className={`${className}${grouping?.drag.dropClass(at) ?? ''}`} data-cell={at}>
+    <div className={`${className}${grouping?.drag.dropClass(at) ?? ''}`} data-cell={at} data-id={id}>
       {row?.first === true && grouping !== undefined ? (
         <GroupHead
           group={row.group}

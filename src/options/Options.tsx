@@ -18,6 +18,7 @@ import { Button } from '@/ui/Button';
 import { Icon, type IconName } from '@/ui/Icon';
 import { SegmentedControl } from '@/ui/SegmentedControl';
 import { Switch } from '@/ui/Toggles';
+import { NumberField } from './NumberField';
 import { SettingItem, SettingSection } from './Setting';
 import { SyncBookmarksExample } from './SyncBookmarksExample';
 import { t, tn } from '@/shared/i18n';
@@ -211,7 +212,23 @@ export function Options() {
    */
   const usageScope = `${String(vault.state?.status)}/${String(settings?.vaultEntry)}`;
   useEffect(() => {
-    void request('thumbs/usage', undefined).then(setUsage, () => undefined);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = (): void => {
+      void request('thumbs/usage', undefined).then(setUsage, () => undefined);
+    };
+    // 補抓時每抓到一張就廣播一次，等它停一下再重算
+    const later = (): void => {
+      clearTimeout(timer);
+      timer = setTimeout(load, 1_000);
+    };
+    load();
+    const offUpdated = subscribe('thumbs/updated', later);
+    const offCleared = subscribe('thumbs/cleared', later);
+    return () => {
+      clearTimeout(timer);
+      offUpdated();
+      offCleared();
+    };
   }, [usageScope]);
 
   /**
@@ -318,7 +335,7 @@ export function Options() {
   const [regenPassword, setRegenPassword] = useState('');
   const [dangerStatus, setDangerStatus] = useState<string | null>(null);
   // 左側目錄：目前捲到哪一組
-  const [activeSection, setActiveSection] = useState('previews');
+  const [activeSection, setActiveSection] = useState('appearance');
 
   /*
    * 隱藏模式下一上鎖，隱私空間相關的訊息、展開的表單、顯示中的救援金鑰全部收掉。
@@ -356,7 +373,7 @@ export function Options() {
       const current = atBottom
         ? sections[sections.length - 1]
         : sections.filter((section) => section.getBoundingClientRect().top <= line).pop();
-      setActiveSection(current?.id ?? sections[0]?.id ?? 'previews');
+      setActiveSection(current?.id ?? sections[0]?.id ?? 'appearance');
     };
     update();
     window.addEventListener('scroll', update, { passive: true });
@@ -407,6 +424,7 @@ export function Options() {
       : t('options_storage_usage', tn('unit_previews', usage.count), (usage.bytes / 1_048_576).toFixed(1));
 
   const nav: { id: string; label: string; icon: IconName; danger?: boolean }[] = [
+    { id: 'appearance', label: t('options_nav_appearance'), icon: 'contrast' },
     { id: 'previews', label: t('options_nav_previews'), icon: 'image' },
     { id: 'sync', label: t('options_nav_sync'), icon: 'sync' },
     { id: 'vault', label: t('tab_vault'), icon: 'lock' },
@@ -520,6 +538,27 @@ export function Options() {
 
         <main className="opts__main">
           {/* ── 預覽圖 ── */}
+          <SettingSection id="appearance" title={t('options_nav_appearance')}>
+            <SettingItem
+              label={t('options_theme_label')}
+              description={t('options_theme_desc')}
+              control={
+                <SegmentedControl
+                  size="lg"
+                  label={t('options_theme_label')}
+                  options={[
+                    { value: 'auto', label: t('theme_auto') },
+                    { value: 'light', label: t('theme_light') },
+                    { value: 'dark', label: t('theme_dark') },
+                  ]}
+                  value={settings.theme}
+                  onChange={(theme) => {
+                    update({ theme });
+                  }}
+                />
+              }
+            />
+          </SettingSection>
           <SettingSection id="previews" title={t('options_nav_previews')}>
             <SettingItem
               label={t('options_capture_label')}
@@ -539,18 +578,13 @@ export function Options() {
               description={t('options_recapture_desc')}
               control={
                 <>
-                  <input
-                    className="input input--lg input--num"
-                    type="number"
+                  <NumberField
+                    value={settings.thumbMaxAgeDays}
                     min={1}
                     max={365}
-                    aria-label={t('options_recapture_label')}
-                    value={settings.thumbMaxAgeDays}
-                    onChange={(event) => {
-                      const days = Number(event.target.value);
-                      if (Number.isFinite(days) && days >= 1) {
-                        update({ thumbMaxAgeDays: days });
-                      }
+                    label={t('options_recapture_label')}
+                    onCommit={(thumbMaxAgeDays) => {
+                      update({ thumbMaxAgeDays });
                     }}
                   />
                   <span>{t('options_days')}</span>
@@ -1010,22 +1044,13 @@ export function Options() {
                   control={
                     <>
                       <span>{t('options_autolock_before')}</span>
-                      <input
-                        className="input input--lg input--num"
-                        type="number"
+                      <NumberField
+                        value={settings.autoLockMinutes}
                         min={1}
                         max={240}
-                        aria-label={t('options_autolock_title')}
-                        value={settings.autoLockMinutes}
-                        onChange={(event) => {
-                          const minutes = Number(event.target.value);
-                          if (!Number.isFinite(minutes) || minutes < 1) {
-                            return;
-                          }
-                          // input 的 max 只擋得住上下箭頭，打字打出來的值照樣進得來
-                          // （實測輸入 240 的過程中出現過 5040 並被存下去）。自動上鎖被
-                          // 無限延後是安全性方向的問題，所以這裡自己夾一次。
-                          update({ autoLockMinutes: Math.min(240, Math.round(minutes)) });
+                        label={t('options_autolock_title')}
+                        onCommit={(autoLockMinutes) => {
+                          update({ autoLockMinutes });
                         }}
                       />
                       <span>{t('options_autolock_after')}</span>

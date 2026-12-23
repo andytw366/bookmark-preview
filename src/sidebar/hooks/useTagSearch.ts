@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { request, subscribe, type StoredGroup } from '@/shared/messages';
 import { tagQuery, type TagHit } from '@/shared/groups';
 import type { TreeIndex } from '../lib/tree';
@@ -41,12 +41,16 @@ export function useTagSearch(query: string, index: TreeIndex): TagHit[] | null {
     };
   }, [name]);
 
-  if (name === null || found?.name !== name) {
-    return null;
-  }
-  return found.groups.map(({ folderId, group: { members, ...group } }) => ({
-    folderId,
-    group,
-    members: members.filter((id) => index.parentOf.get(id) === folderId),
-  }));
+  // 記住結果：搜尋以它為輸入，每次重繪都換一個新陣列的話整棵樹會跟著重搜
+  return useMemo(
+    () =>
+      name === null || found?.name !== name
+        ? null
+        : found.groups.map(({ folderId, group: { members, ...group } }) => ({
+            folderId,
+            group,
+            members: members.filter((id) => index.parentOf.get(id) === folderId),
+          })),
+    [name, found, index],
+  );
 }

@@ -1,19 +1,21 @@
+import type { ReactNode } from 'react';
+import { highlightRanges } from '@/shared/search';
+
 /**
- * 搜尋結果裡把符合的字加上底色（`<mark>`）。比對規則與 `searchTree` 一樣：整段搜尋字、
- * 不分大小寫。只標第一個符合的位置 —— 這裡是幫眼睛找到在哪裡，不必每個都標。
+ * 搜尋結果裡把符合的字加上底色（`<mark>`）。範圍由 `highlightRanges` 算，與搜尋的比對規則
+ * 是同一份 —— `site:`、`#名稱` 這類條件不是標題裡的字，不標。
  */
 export function Highlight({ text, query }: { text: string; query: string | undefined }) {
-  const needle = query?.trim().toLowerCase() ?? '';
-  // `#名稱` 是找群組，不是找標題裡的字
-  const at = needle === '' || needle.startsWith('#') ? -1 : text.toLowerCase().indexOf(needle);
-  if (at === -1) {
+  const ranges = query === undefined ? [] : highlightRanges(text, query);
+  if (ranges.length === 0) {
     return <>{text}</>;
   }
-  return (
-    <>
-      {text.slice(0, at)}
-      <mark>{text.slice(at, at + needle.length)}</mark>
-      {text.slice(at + needle.length)}
-    </>
-  );
+  const out: ReactNode[] = [];
+  let at = 0;
+  for (const [start, end] of ranges) {
+    out.push(text.slice(at, start), <mark key={start}>{text.slice(start, end)}</mark>);
+    at = end;
+  }
+  out.push(text.slice(at));
+  return <>{out}</>;
 }

@@ -137,6 +137,26 @@ const PATHS = {
   check: <path d="m3.5 8.5 3 3 6-7" />,
   minus: <path d="M3.5 8h9" />,
   plus: <path d="M8 3.5v9M3.5 8h9" />,
+  sort: <path d="M4.5 3v10M2 10.5 4.5 13 7 10.5M9 4h5M9 8h3.5M9 12h2" />,
+  contrast: (
+    <>
+      <circle cx="8" cy="8" r="5.75" />
+      <path d="M8 2.25a5.75 5.75 0 0 1 0 11.5z" fill="currentColor" />
+    </>
+  ),
+  clock: (
+    <>
+      <circle cx="8" cy="8" r="5.75" />
+      <path d="M8 4.75V8l2.25 1.5" />
+    </>
+  ),
+  tabs: <path d="M1.75 12.5v-8a1 1 0 0 1 1-1H6l1.25 2h6a1 1 0 0 1 1 1v6zM8.5 3.5h2.25l1.25 2" />,
+  'page-plus': (
+    <>
+      <path d="M9 2H4.5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V5.5zM9 2v3.5h3.5" />
+      <path d="M8 7.75v3.5M6.25 9.5h3.5" />
+    </>
+  ),
   play: <path d="M5 3.5v9l7.5-4.5z" fill="currentColor" stroke="none" />,
 } satisfies Record<string, ReactNode>;
 
@@ -144,7 +164,7 @@ export type IconName = keyof typeof PATHS;
 
 export function Icon({ name, className }: { name: IconName; className?: string | undefined }) {
   return (
-    <svg className={className === undefined ? 'ico' : `ico ${className}`} viewBox="0 0 16 16" aria-hidden="true">
+    <svg className={className === undefined ? 'ico' : `ico ${className}`} viewBox="0 0 16 16" aria-hidden="true" data-icon={name}>
       {PATHS[name]}
     </svg>
   );
