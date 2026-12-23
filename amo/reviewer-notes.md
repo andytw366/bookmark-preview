@@ -21,16 +21,17 @@ limited to 3000 characters**, so this is deliberately terse — run
 
 ---
 
-## New in 1.4.0
+## New in 1.5.0
 
-Vault sync only; no new permissions or deps. All synced data is still ciphertext.
+Features and UI only. No new permissions, dependencies, outbound requests or synced data.
 
-- `storage.sync` holds the vault as one compact copy (`pack-sync.ts`), about half the size.
-- Opt-in "Sync through bookmarks": the ciphertext goes into one folder under Other
-  Bookmarks, one bookmark per piece (empty title, `data:,` + base32 URL;
-  `bookmark-store.ts`), so Firefox's bookmark sync carries vaults over 100 KB. Only ~1 KB
-  of metadata stays in `storage.sync`. The add-on writes only inside that folder and hides
-  it from its own views. In the privacy policy.
+- Delete has a short-lived undo. The deleted items stay in the background page's memory for
+  one minute, never on disk; locking the vault discards its items at once
+  (`undo-slot.ts`).
+- "Add this page" (sidebar): with `<all_urls>` granted, the active tab's title and URL are
+  read to offer it. Kept in memory; saved only if the user clicks (`useCurrentPage.ts`).
+- Also: edit a bookmark's address, sort a folder, open all, richer search syntax, a
+  light/dark setting.
 
 ## Source and build
 
@@ -44,7 +45,7 @@ npm run build
 `vite build` runs twice (the pages, then `vite.config.background.ts`) because an MV3
 background script must be one IIFE. The `.zip` is `npm run package`.
 
-Verified for 1.4.0: those commands reproduce the submitted `dist/`, all 25 files identical.
+Verified for 1.5.0: those commands reproduce the submitted `dist/`, all 25 files identical.
 
 ## No remote code
 
@@ -70,7 +71,7 @@ All to build a preview; every URL is the bookmark's own or one its page declares
   saved as `http://` must still match the open tab.
 
 **Nothing is uploaded; no developer endpoint.** Only Firefox Sync leaves the device: the
-vault (opt-in, AES-256-GCM ciphertext; the key never touches disk) and groups (above).
+vault (opt-in, AES-256-GCM ciphertext; the key never touches disk) and bookmark groups.
 
 ## Optional permissions
 
