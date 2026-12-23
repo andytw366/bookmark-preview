@@ -14,10 +14,15 @@ The sidebar and the full-page view are both fully operable without a mouse.
 | `Ctrl+Shift+↑↓` | Sidebar: move the focused row up / down one place; on a group's tag, move the whole group |
 | `Home` / `End` | First / last item |
 | `Enter` | Open the bookmark, or enter the folder |
+| `/` | Focus the search box |
+| In the search box: `↓` | Into the list |
+| In the search box: `Enter` | Open the first result (does nothing when not searching) |
+| `Delete` | Delete the focused item; while selecting, the checked ones |
+| `F2` | Edit the name and address |
 | `Menu` key or `Shift+F10` | Open that row's or card's context menu |
 | In a menu: `↑` `↓` `Home` `End` | Move between items (skipping disabled ones) |
 | In a menu: `Tab` | Cycles within the menu; focus never escapes to the list behind it |
-| `Escape` | Close the menu and return focus to the row that opened it |
+| `Escape` | Close the menu and return focus to the row that opened it; with no menu open, stop selecting |
 
 The column count for arrow keys is **measured from the actual layout** (comparing each
 item's `getBoundingClientRect().top`), not derived from the card-size setting — the grid's
@@ -32,9 +37,33 @@ only place Firefox's native menu can be suppressed — calling `preventDefault()
 of each other. A keyboard-raised event carries no cursor position, so the element's own
 bounds are used as the anchor instead.
 
-For irreversible confirmations such as delete, **the default focus is "Cancel"**, not the
+For confirmations such as delete, **the default focus is "Cancel"**, not the
 "Confirm" button that comes first visually. Otherwise pressing Enter on "Delete" in the
 menu and then Enter again — two identical keystrokes — destroys something.
+
+## Deleting, undo, and other actions on several items
+
+`useItemActions` holds this for both spaces and both views.
+
+- **A single bookmark is deleted at once, with *Undo* in the toast** (10 seconds, paused
+  while hovered). Asking every time only trains people to press Enter twice. A folder with
+  something in it, or several items, asks first — and can be undone as well.
+- **Undo recreates.** Firefox has no "undelete" for extensions, so `bookmark-remove.ts`
+  remembers the subtree, positions, separators and groups, and builds them again. Restored
+  native bookmarks have **new ids and today's date added**. Vault items also get new ids; the
+  reason is in [vault.md](vault.md#folders).
+- Only the latest deletion can be undone, for one minute, from the background page's memory.
+  Nothing is written to disk; for the vault, locking discards it. If Firefox unloads the
+  background page in between, undo says it is too late.
+- The sweep that removes previews without a bookmark waits 20 seconds after the last change,
+  so a restored bookmark still has its preview.
+- **Sort this folder** (in `⋯`) rearranges once — name, newest, oldest, site; folders first —
+  and can be undone. It is not a mode: dragging still works afterwards. Groups stay together.
+- **Open all** (a folder's own bookmarks, or the selection) opens background tabs and asks
+  above ten.
+- **Add this page** (sidebar, next to *New folder*) appears only with website access, on an
+  http(s) page, and not at Firefox's top level. The full-page view has no such button: the
+  current tab there is the view itself.
 
 ## Large collections
 
@@ -79,8 +108,9 @@ it scrolls there first and then moves focus.
 
 The redesign (1.3.0, handoff and boards in `bookmark-preview-ui/`) aims for "a panel that
 belongs to Firefox": system font, neutral cool greys, one blue accent. Every colour, size,
-radius and shadow is a CSS variable in `src/ui/tokens.css` (light values, dark values under
-`prefers-color-scheme`); components only reference variables. Shared pieces live in `src/ui/`:
+radius and shadow is a CSS variable in `src/ui/tokens.css`, colours as
+`light-dark(light, dark)`; components only reference variables. Settings → *Appearance*
+fixes the theme (`data-theme` on `<html>`, `shared/theme.ts`); *Auto* follows the system. Shared pieces live in `src/ui/`:
 `IconButton` / `Button`, `SegmentedControl`, `Menu` + items (radio, switch, header,
 separator), the checkbox / radio / switch marks, `Toast` and the 16px `Icon` set.
 
@@ -103,7 +133,8 @@ Rules the design depends on:
 One 40px row of 28px icon buttons, each with a tooltip: density (segmented: cards / rows /
 text) | Select, Full page … `⋯`. Text buttons would overflow 240px in English.
 
-- **Occasionally used things live in `⋯`**: preview source (radio), site icons for home
+- **Occasionally used things live in `⋯`**: *Sort this folder…*, *Recently added*,
+  *Duplicates* (these two just fill in the search), preview source (radio), site icons for home
   pages (switch), fetch missing previews (with progress on the right while it runs),
   Settings…, and — only on the vault tab — *Delete the whole vault…* as the last, red group.
 - **Backfill status no longer occupies a line.** While it runs, a 2px progress bar runs along
@@ -278,7 +309,13 @@ the group. Everything in the table above works there too (`useListBoard`).
 Both views and both spaces search the same way:
 
 - **Plain text** matches folder names and bookmark titles and URLs across the whole tree.
-  Matching folders are listed first; clicking one opens it.
+  Every word has to appear, in any order; case and full-width letters do not matter.
+  Matching folders come first, then bookmarks whose title has all the words, then those that
+  needed the URL.
+- **Conditions** can be combined with words: `"exact phrase"`, `-exclude`, `site:github.com`
+  (subdomains included), `in:folder name` (any level up), `is:recent` (30 days, newest
+  first), `is:duplicate` (same address more than once, listed together). An unknown
+  `is:something` is searched for literally. The syntax is one file, `shared/search.ts`.
 - **`#name`** lists every bookmark in a group whose name starts with `name` (trimmed,
   case-insensitive), across all folders — groups with the same name in different folders
   count as the same tag. Untitled groups are not tags and never match.
@@ -306,7 +343,7 @@ instead of the group menu. Plain-text results show no groups.
    There is no second "Cancel" button any more.
 
 Cards show a `⋯` in their corner on hover — the same menu as right-click. Folder cards show
-the first four bookmarks inside as a 2×2 mosaic; *Preview folder contents* (in `⋯` and in
+the first four bookmarks inside as a 2×2 mosaic (fewer than four fill the whole plate); *Preview folder contents* (in `⋯` and in
 settings, `Settings.folderPreviews`) switches that back to a plain folder icon.
 
 **Feature parity with the sidebar is structural, not remembered.** Preview source and
