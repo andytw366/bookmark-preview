@@ -200,6 +200,19 @@ the accumulated traps are in `.claude/skills/firefox-e2e/SKILL.md`.
 `scripts/store-shot.sh` crops a full-window screenshot to the 1280×800 the AMO listing
 wants, removing the container-only "sandbox disabled" notification bar.
 
+### Automated flows, without Xvfb
+
+```bash
+npm run build && FIREFOX=/path/to/firefox npm run e2e
+```
+
+`scripts/e2e/flows.mjs` drives `firefox --headless` over Marionette (no extra packages), one
+fresh profile per group, all at once, in about ten seconds: search, keyboard, delete / undo,
+edit, sort, groups, the vault, adding the current page, settings. Add a name to run one group
+(`npm run e2e -- vault`); `E2E_SHOTS=dir` saves screenshots. It opens the sidebar page in a
+narrowed tab, so the real sidebar frame, dragging and Firefox's own permission prompt still
+need `ff.sh`. It is not part of `npm run verify`, which must run without a browser.
+
 ### Traps worth knowing
 
 - **Use `./scripts/ff.sh stop` to clean up.** Not `pkill -f firefox` (the script's own path

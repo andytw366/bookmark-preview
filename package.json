@@ -16,6 +16,7 @@
     "watch": "npm run clean && (vite build --watch & vite build --config vite.config.background.ts --watch & wait)",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "e2e": "node scripts/e2e/flows.mjs",
     "lint:ext": "web-ext lint --source-dir dist",
     "verify": "npm run typecheck && npm test && npm run package && npm run lint:ext",
     "package": "npm run build && web-ext build --source-dir dist --overwrite-dest --filename bookmark-preview-vault-{version}.zip",
