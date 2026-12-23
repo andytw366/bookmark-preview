@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import type { Density, PreviewSource } from '@/shared/types';
+import type { SortBy } from '@/shared/sort';
 import { Button, IconButton } from '../../ui/Button';
-import { Menu, MenuItem } from '../../ui/Menu';
+import type { IconName } from '../../ui/Icon';
+import { Menu, MenuItem, MenuSeparator } from '../../ui/Menu';
 import { SegmentedControl } from '../../ui/SegmentedControl';
 import type { BackfillKind, useBackfill } from '../hooks/useBackfill';
 import { PreviewOptionsMenu } from './PreviewOptionsMenu';
@@ -41,10 +43,15 @@ interface ToolbarProps {
   onToggleSelecting: () => void;
   /** 隱私空間那一頁才有：⋯ 選單最後一組的「刪除整個隱私空間…」 */
   destroyVault?: { count: number; onConfirm: () => void } | undefined;
+  onFind: (query: string) => void;
+  onSort: ((by: SortBy) => void) | undefined;
 }
 
 export interface SelectionAction {
   label: string;
+  icon: IconName;
+  /** 不可逆或會讓東西消失的：紅色，排最後、前面隔一條線 */
+  danger?: boolean;
   /** 主要動作用強調色 */
   primary?: boolean;
   disabled?: boolean;
@@ -84,6 +91,8 @@ export function Toolbar({
   selectionActions,
   onToggleSelecting,
   destroyVault,
+  onFind,
+  onSort,
 }: ToolbarProps) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [moreActions, setMoreActions] = useState<{ x: number; y: number } | null>(null);
@@ -134,17 +143,21 @@ export function Toolbar({
             }}
           >
             {rest.map((action) => (
-              <MenuItem
-                key={action.label}
-                label={action.label}
-                title={action.title}
-                disabled={selectedCount === 0 || action.disabled === true}
-                onClick={() => {
-                  const at = moreActions;
-                  setMoreActions(null);
-                  action.onPick(at.x - 208, at.y);
-                }}
-              />
+              <Fragment key={action.label}>
+                {action.danger === true ? <MenuSeparator /> : null}
+                <MenuItem
+                  icon={action.icon}
+                  danger={action.danger}
+                  label={action.label}
+                  title={action.title}
+                  disabled={selectedCount === 0 || action.disabled === true}
+                  onClick={() => {
+                    const at = moreActions;
+                    setMoreActions(null);
+                    action.onPick(at.x - 208, at.y);
+                  }}
+                />
+              </Fragment>
             ))}
           </Menu>
         ) : null}
@@ -216,6 +229,8 @@ export function Toolbar({
           onBackfill={backfill.start}
           captureNote={backfill.captureNote}
           destroyVault={destroyVault}
+          onFind={onFind}
+          onSort={onSort}
           onClose={() => {
             setMenu(null);
           }}

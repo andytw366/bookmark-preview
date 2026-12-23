@@ -3,6 +3,25 @@ import { IconButton } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { t } from '@/shared/i18n';
 
+/**
+ * 清單真正的第一項。清單是虛擬滾動的：捲下去之後「畫面上的第一個」是中間的某一筆，
+ * 照那個開就開錯了，所以第 0 格沒畫出來時先捲回頂端、等它出現。
+ */
+function withFirstItem(act: (item: HTMLElement) => void, tries = 10): void {
+  const first = document.querySelector<HTMLElement>('[data-cell="0"] [data-nav]');
+  if (first !== null) {
+    act(first);
+    return;
+  }
+  if (tries === 0 || document.querySelector('[data-cell]') === null) {
+    return;
+  }
+  (document.querySelector('.body') ?? document.documentElement).scrollTop = 0;
+  requestAnimationFrame(() => {
+    withFirstItem(act, tries - 1);
+  });
+}
+
 interface SearchBarProps {
   value: string;
   onChange: (value: string) => void;
@@ -49,7 +68,7 @@ export const SearchBar = forwardRef<HTMLInputElement, SearchBarProps>(function S
         type="search"
         className="search__input"
         placeholder={placeholder ?? t('search_placeholder')}
-        title={t('search_tag_hint')}
+        title={t('search_syntax_hint')}
         value={value}
         autoComplete="off"
         spellCheck={false}
@@ -60,7 +79,28 @@ export const SearchBar = forwardRef<HTMLInputElement, SearchBarProps>(function S
           if (event.key === 'Escape' && value !== '') {
             event.stopPropagation();
             onChange('');
+            return;
           }
+          // 輸入法選字用的 Enter 與方向鍵不是給我們的
+          if (event.nativeEvent.isComposing || (event.key !== 'ArrowDown' && event.key !== 'Enter')) {
+            return;
+          }
+          /*
+           * 打完字不必離開鍵盤：↓ 走進清單，Enter 直接開第一筆結果。
+           * 沒在搜尋時 Enter 不做事 —— 那時「第一筆」只是剛好排在最上面的書籤。
+           */
+          const enter = event.key === 'Enter';
+          if (enter && value.trim() === '') {
+            return;
+          }
+          event.preventDefault();
+          withFirstItem((first) => {
+            if (enter) {
+              first.click();
+            } else {
+              first.focus();
+            }
+          });
         }}
         aria-label={label}
       />

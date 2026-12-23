@@ -586,9 +586,6 @@
   "folder_name_label": {
     "message": "New folder name"
   },
-  "folder_name_label_edit": {
-    "message": "Folder name"
-  },
   "folders_loading": {
     "message": "Loading folders…"
   },
@@ -604,19 +601,13 @@
   "new_folder_root_note": {
     "message": "The top level cannot hold a folder directly, so it goes into Other Bookmarks."
   },
-  "bookmark_name_label": {
-    "message": "Bookmark name"
-  },
   "delete_confirm_named": {
-    "message": "Delete “$NAME$”",
+    "message": "Delete “$NAME$”?",
     "placeholders": {
       "name": {
         "content": "$1"
       }
     }
-  },
-  "delete_confirm_folder_suffix": {
-    "message": " and everything in it?"
   },
   "tab_bookmarks": {
     "message": "Bookmarks"
@@ -745,7 +736,7 @@
     "message": "Grant permission"
   },
   "permission_dismiss": {
-    "message": "Not now — keep the colour cards"
+    "message": "Not now"
   },
   "group_not_found": {
     "message": "That group no longer exists (it may have been dissolved elsewhere)"
@@ -1129,14 +1120,8 @@
   "vault_destroy_action": {
     "message": "Delete the whole vault…"
   },
-  "vault_bookmark_name_label": {
-    "message": "Vault bookmark name"
-  },
   "vault_delete_folder_note": {
     "message": "The bookmarks and subfolders inside move up one level; they are not deleted with it."
-  },
-  "vault_delete_bookmark_note": {
-    "message": "Deleted outright — it does not go back to being a normal bookmark."
   },
   "vault_refresh_thumb_hint": {
     "message": "Throw away the current preview and fetch it again, encrypted with your master password. The result is best when the page is open in a tab."
@@ -1854,9 +1839,6 @@
   "vault_search_placeholder": {
     "message": "Search private bookmarks…"
   },
-  "search_tag_hint": {
-    "message": "Type #name to find every bookmark with that tag, across all folders"
-  },
   "group_tag_search_hint": {
     "message": "Click to open the folder this group is in"
   },
@@ -2255,5 +2237,178 @@
   },
   "sync_example_footnote_2": {
     "message": "It only shows up in Firefox's own Bookmarks menu and Library, never in Bookmark Preview's sidebar."
+  },
+  "action_undo": {
+    "message": "Undo"
+  },
+  "action_edit": {
+    "message": "Edit…"
+  },
+  "edit_name": {
+    "message": "Name"
+  },
+  "edit_url": {
+    "message": "Address"
+  },
+  "edit_url_invalid": {
+    "message": "This address cannot be bookmarked here. Enter an http or https address."
+  },
+  "deleted_named": {
+    "message": "Deleted “$NAME$”.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "deleted_items": {
+    "message": "Deleted $ITEMS$.",
+    "placeholders": {
+      "items": {
+        "content": "$1"
+      }
+    }
+  },
+  "delete_folder_note": {
+    "message": "Everything inside the folder is deleted with it."
+  },
+  "undo_done": {
+    "message": "Restored."
+  },
+  "undo_expired": {
+    "message": "Too late to undo: more than a minute has passed, or something else was deleted since."
+  },
+  "undo_partial": {
+    "message": "Restored, except for $COUNT$ that could not be put back.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "open_all": {
+    "message": "Open all ($COUNT$)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "open_all_hint": {
+    "message": "Open each bookmark directly inside this folder in its own background tab"
+  },
+  "open_all_confirm": {
+    "message": "Open $COUNT$ tabs at once?",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "open_all_go": {
+    "message": "Open all"
+  },
+  "open_selected": {
+    "message": "Open in tabs"
+  },
+  "sort_open": {
+    "message": "Sort this folder…"
+  },
+  "sort_hint": {
+    "message": "Rearrange this folder once; you can still drag things around afterwards"
+  },
+  "sort_title": {
+    "message": "Sort by"
+  },
+  "sort_name": {
+    "message": "Name"
+  },
+  "sort_newest": {
+    "message": "Newest first"
+  },
+  "sort_oldest": {
+    "message": "Oldest first"
+  },
+  "sort_site": {
+    "message": "Site"
+  },
+  "sorted_by": {
+    "message": "Sorted: $ORDER$.",
+    "placeholders": {
+      "order": {
+        "content": "$1"
+      }
+    }
+  },
+  "find_recent": {
+    "message": "Recently added"
+  },
+  "find_recent_hint": {
+    "message": "List bookmarks added in the last $DAYS$ days, newest first",
+    "placeholders": {
+      "days": {
+        "content": "$1"
+      }
+    }
+  },
+  "find_duplicates": {
+    "message": "Duplicates"
+  },
+  "find_duplicates_hint": {
+    "message": "List addresses that are bookmarked more than once"
+  },
+  "search_syntax_hint": {
+    "message": "You can also use site:github.com, in:folder, \"exact phrase\", -exclude and #tag"
+  },
+  "add_page": {
+    "message": "Add this page"
+  },
+  "add_page_hint": {
+    "message": "Add “$TITLE$” to this folder",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      }
+    }
+  },
+  "add_page_already": {
+    "message": "This page is already in this folder"
+  },
+  "page_added": {
+    "message": "Page added."
+  },
+  "options_nav_appearance": {
+    "message": "Appearance"
+  },
+  "options_theme_label": {
+    "message": "Theme"
+  },
+  "options_theme_desc": {
+    "message": "Used by the sidebar, the full page and these settings."
+  },
+  "theme_auto": {
+    "message": "Auto"
+  },
+  "theme_light": {
+    "message": "Light"
+  },
+  "theme_dark": {
+    "message": "Dark"
+  },
+  "delete_confirm_many": {
+    "message": "Delete $ITEMS$?",
+    "placeholders": {
+      "items": {
+        "content": "$1"
+      }
+    }
+  },
+  "open_all_failed": {
+    "message": "Firefox does not let add-ons open some addresses: $FAILED$.",
+    "placeholders": {
+      "failed": {
+        "content": "$1"
+      }
+    }
   }
 }

@@ -40,7 +40,9 @@
 
 全頁瀏覽與側邊欄都能用拖拽排序，順序直接寫回 Firefox 的書籤；拖到資料夾上就移進去。把一張卡片疊在另一張上停一下，可以選擇建立群組或資料夾。
 
-群組就是 tag：同一個資料夾裡的幾個書籤用彩色框線圈在一起，加上名稱與顏色。之後可以改名、換色、整組搬動、轉成子資料夾，或反過來把資料夾攤平成群組。在搜尋框輸入「#名稱」就能跨資料夾找出所有同名群組的書籤；一般搜尋也找得到資料夾。
+群組就是 tag：同一個資料夾裡的幾個書籤用彩色框線圈在一起，加上名稱與顏色。之後可以改名、換色、整組搬動、轉成子資料夾，或反過來把資料夾攤平成群組。在搜尋框輸入「#名稱」就能跨資料夾找出所有同名群組的書籤。
+
+搜尋可以打多個字、排除字詞、限定網站或資料夾，也能列出最近加入的和重複的書籤。資料夾可以依名稱、時間或網站排序。刪錯了，按提示上的「復原」就能救回來。
 
 全頁瀏覽支援瀏覽器的上一頁（Alt+←、滑鼠側鍵）回到剛才的資料夾，另有「上一層」按鈕。
 
@@ -60,7 +62,7 @@
 
 ■ 鍵盤操作
 
-整套流程都能不碰滑鼠完成：方向鍵在書籤間移動、Enter 開啟、右方向鍵進資料夾、Backspace 回上一層、Ctrl+Shift+方向鍵移動書籤或整個群組、選單鍵或 Shift+F10 開右鍵選單。
+整套流程都能不碰滑鼠完成：方向鍵在書籤間移動、Enter 開啟、右方向鍵進資料夾、Backspace 回上一層、Ctrl+Shift+方向鍵移動書籤或整個群組、/ 搜尋、Delete 刪除、F2 編輯、選單鍵或 Shift+F10 開右鍵選單。
 
 ■ 權限
 
@@ -117,7 +119,9 @@ The heuristics never look at the domain, so there is no site list to maintain an
 
 Drag to reorder in the full-page view and the sidebar — the order is written back to Firefox's own bookmarks. Drop on a folder to move into it. Rest one card on another and choose to create a group or a folder.
 
-A group is a tag: a few bookmarks in one folder framed together with a coloured outline, a name and a colour. Rename it, recolour it, move it as a whole, turn it into a subfolder, or flatten a folder into a group. Type "#name" in the search box to find every bookmark tagged with that name across all folders; plain search now finds folders too.
+A group is a tag: a few bookmarks in one folder framed together with a coloured outline, a name and a colour. Rename it, recolour it, move it as a whole, turn it into a subfolder, or flatten a folder into a group. Type "#name" in the search box to find every bookmark tagged with that name across all folders.
+
+Search takes several words, exclusions, a site or a folder, and can list recently added bookmarks and duplicates. Sort a folder by name, date or site. Deleted something by mistake? Press Undo in the message that appears.
 
 The full-page view supports the browser's Back (Alt+←, the mouse back button) to return to the folder you were just in, and an Up button to go up a level.
 
@@ -137,7 +141,7 @@ No server, no account, no telemetry of any kind — the developer receives none 
 
 ■ Keyboard
 
-The whole flow works without a mouse: arrow keys to move between bookmarks, Enter to open, Right Arrow to enter a folder, Backspace to go up, Ctrl+Shift+arrows to move a bookmark or a whole group, Menu key or Shift+F10 for the context menu.
+The whole flow works without a mouse: arrow keys to move between bookmarks, Enter to open, Right Arrow to enter a folder, Backspace to go up, Ctrl+Shift+arrows to move a bookmark or a whole group, / to search, Delete to delete, F2 to edit, Menu key or Shift+F10 for the context menu.
 
 ■ Permissions
 
@@ -155,6 +159,40 @@ The whole flow works without a mouse: arrow keys to move between bookmarks, Ente
 
 ```
 bookmarks, thumbnails, preview, privacy, encryption
+```
+
+---
+
+## 版本說明（1.5.0）
+
+送審表單的「版本說明」欄，中英各一份。沒有新權限。
+
+```
+・刪除可以復原：刪掉書籤或資料夾後，按提示上的「復原」就會回到原位。
+　多選時也能一次刪除，一樣可以復原。隱私空間同樣適用。
+・搜尋更好用：可以打多個字、用 -字 排除、"整段文字"、site:網站、in:資料夾。
+　⋯ 選單可以直接列出最近加入的書籤和重複的書籤。
+・可以編輯書籤的網址、依名稱／時間／網站排序資料夾、一次開啟整個資料夾。
+・側邊欄新增「加入目前頁面」，把正在看的網頁加進目前的資料夾（需要授予網站存取權限）。
+・設定頁可以固定使用淺色或深色。
+・更多鍵盤操作：/ 搜尋、Delete 刪除、F2 編輯、Esc 結束選取。
+・修正：側邊欄右鍵把資料夾移入隱私空間沒有反應；設定頁的數字欄位不好輸入。
+```
+
+```
+・Undo for deletions: after deleting a bookmark or folder, press Undo in the message to
+  put it back in place. You can also delete a whole selection at once, and undo that too.
+  Works in the vault as well.
+・Better search: several words, -word to exclude, "exact phrase", site:example.com and
+  in:folder. The ⋯ menu lists recently added bookmarks and duplicates.
+・Edit a bookmark's address, sort a folder by name, date or site, and open a whole folder
+  at once.
+・"Add this page" in the sidebar puts the page you are reading into the current folder
+  (needs website access).
+・Choose a fixed light or dark theme in settings.
+・More keys: / to search, Delete, F2 to edit, Esc to stop selecting.
+・Fixed: moving a folder into the vault from the sidebar's context menu did nothing;
+  number fields in settings were hard to type in.
 ```
 
 ---

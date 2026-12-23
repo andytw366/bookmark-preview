@@ -11,7 +11,16 @@ import { isSyncFolderEvent, isSyncFolderNode } from './sync-folder-guard';
  */
 const DEBOUNCE_MS = 200;
 
+/**
+ * 變動停下來之後多久才清孤兒預覽圖。
+ *
+ * 要比畫面上「復原」存在的時間（`ui/Toast.tsx`）長：太早清掉的話，復原回來的書籤只剩色卡。
+ * 又要比背景頁閒置被卸載的約 30 秒短，計時器才跑得到；真的沒跑到也只是下一次變動時再清。
+ */
+const SWEEP_MS = 20_000;
+
 let timer: ReturnType<typeof setTimeout> | undefined;
+let sweepTimer: ReturnType<typeof setTimeout> | undefined;
 
 function scheduleInvalidation(): void {
   if (timer !== undefined) {
@@ -21,11 +30,14 @@ function scheduleInvalidation(): void {
     timer = undefined;
     invalidateBookmarkIndex();
     broadcast('bookmarks/invalidated', undefined);
-    // 書籤被刪除時順手清掉它的縮圖，避免快取無限膨脹
+  }, DEBOUNCE_MS);
+  clearTimeout(sweepTimer);
+  // 書籤被刪除時順手清掉它的縮圖，避免快取無限膨脹
+  sweepTimer = setTimeout(() => {
     void pruneOrphanThumbs().catch((cause: unknown) => {
       console.warn('[bookmark-preview] failed to sweep orphaned thumbnails', cause);
     });
-  }, DEBOUNCE_MS);
+  }, SWEEP_MS);
 }
 
 /**

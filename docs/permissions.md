@@ -9,7 +9,7 @@ Permissions are requested when they become useful, not all at once up front.
 | `idle` | Auto-lock the vault once the user is away from the machine (one of two triggers; the other is time since the vault was last used, which needs no permission) | At install |
 | `scripting` | Inject a small function into a tab: read its cover image, fetch that image's bytes with the page's own credentials, and resolve where a bookmark's URL redirects (needs the host permission below to actually run) | At install |
 | `menus` | The "Use as this bookmark's preview" image context menu | At install |
-| `<all_urls>` | Screen capture and OG image fetching | When the user presses "Grant permission" |
+| `<all_urls>` | Screen capture and OG image fetching; reading the active tab's title and address for "Add this page" | When the user presses "Grant permission" |
 | `history` | Clear that URL from history when moving a bookmark into the vault | When that option is ticked and "Move in" is pressed |
 
 The last two are `optional_*`: the extension works without them. Without `<all_urls>` you

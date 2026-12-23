@@ -173,6 +173,9 @@ export type Density = 'card' | 'row' | 'text';
  */
 export type VaultEntry = 'hidden' | 'tab';
 
+/** 介面的明暗。`auto` 跟著 Firefox／系統 */
+export type Theme = 'auto' | 'light' | 'dark';
+
 export interface Settings {
   /** 瀏覽已加入書籤的頁面時自動擷取縮圖 */
   captureEnabled: boolean;
@@ -198,6 +201,7 @@ export interface Settings {
   /** 縮圖多久後視為過期而重新擷取 */
   thumbMaxAgeDays: number;
   density: Density;
+  theme: Theme;
   autoLockMinutes: number;
   vaultEntry: VaultEntry;
   /**

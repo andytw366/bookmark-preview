@@ -152,9 +152,17 @@ The vault has its own folders: create at the current level, navigate with breadc
 move bookmarks in via the context menu.
 
 **Deleting a folder moves its contents up one level instead of deleting them.** This
-deliberately differs from native bookmarks, because the vault has no undo — one mis-click
+deliberately differs from native bookmarks: undo is short-lived, and after that one mis-click
 would need a backup file to recover from. A few people will press delete one extra time;
 nobody will lose data.
+
+**Undo recreates the items with new ids; it does not lift the tombstone**
+(`shared/vault-undo.ts`). In a merge a tombstone always wins, and it may already have been
+synced by the time you press *Undo* — lifting it locally would look fine until the next merge
+deleted the item again. Undoing a folder also moves its former contents back in, except what
+has been moved elsewhere since. What undo needs (records, and up to 300 still-encrypted
+previews) stays in the background page's memory for a minute and is dropped on lock. The
+toast never contains a vault item's name.
 
 Folders can be moved (context menu or multi-select). Moving one into itself or into its
 own descendant is blocked — that produces a cyclic `parentId`, after which navigation and

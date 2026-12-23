@@ -6,6 +6,9 @@ import './gallery.css';
 import { Gallery } from './Gallery';
 import { t } from '@/shared/i18n';
 import { applyDocumentLocale } from '@/shared/document-locale';
+import { initTheme } from '@/shared/theme';
+
+initTheme();
 
 applyDocumentLocale(t('page_title_gallery'));
 

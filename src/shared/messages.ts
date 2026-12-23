@@ -50,6 +50,13 @@ export interface BackfillReport {
   missing: string[];
 }
 
+/** 刪除的結果。`undo` 交給 `…/undo-delete` 就能復原（一分鐘內、只限最近一次） */
+export interface DeleteReport {
+  done: number;
+  failed: number;
+  undo: string | null;
+}
+
 export interface ImportReport {
   state: VaultState;
   /** 移入的書籤數。移入的是資料夾時會大於 1 */
@@ -191,8 +198,15 @@ export type Protocol = {
   'health/ping': { request: void; response: { version: string } };
   'bookmarks/roots': { request: void; response: BookmarkFolder[] };
   'bookmarks/open': { request: OpenBookmarkRequest; response: void };
-  'bookmarks/rename': { request: { id: string; title: string }; response: void };
-  'bookmarks/delete': { request: { id: string }; response: void };
+  /** 改名稱與（書籤的）網址。省略的欄位不動 */
+  'bookmarks/update': { request: { id: string; title?: string; url?: string }; response: void };
+  /** 刪除書籤或資料夾（連同裡面的東西） */
+  'bookmarks/delete': { request: { ids: string[] }; response: DeleteReport };
+  'bookmarks/undo-delete': { request: { undo: string }; response: void };
+  /** 一次在背景分頁開好幾個（資料夾與多選的「全部開啟」） */
+  'bookmarks/open-many': { request: { urls: string[] }; response: { failed: number } };
+  /** 把目前分頁加進 `parentId` 那個資料夾 */
+  'bookmarks/add': { request: { parentId: string; title: string; url: string }; response: void };
   'bookmarks/move': { request: { id: string; parentId: string }; response: void };
   'bookmarks/move-many': {
     request: { ids: string[]; parentId: string };
@@ -272,11 +286,13 @@ export type Protocol = {
     request: { bookmarkIds: string[]; purgeHistory: boolean };
     response: BatchImportReport;
   };
-  'vault/rename': { request: { id: string; title: string }; response: VaultState };
+  /** 改隱私書籤的名稱與網址。省略的欄位不動 */
+  'vault/update': { request: { id: string; title?: string; url?: string }; response: VaultState };
+  /** 直接加進隱私空間，不經過一般書籤 —— Firefox 的書籤裡從頭到尾不會有它 */
+  'vault/add': { request: { title: string; url: string; folderId: string | null }; response: VaultState };
   'vault/folders': { request: void; response: PrivateFolder[] };
   'vault/folder-create': { request: { name: string; parentId: string | null }; response: void };
   'vault/folder-rename': { request: { id: string; name: string }; response: void };
-  'vault/folder-delete': { request: { id: string }; response: void };
   /**
    * 搬移**資料夾**本身。
    *
@@ -317,7 +333,9 @@ export type Protocol = {
     request: { ids: string[]; folderId: string | null };
     response: { done: number; failed: number };
   };
-  'vault/remove': { request: { id: string }; response: VaultState };
+  /** 刪除隱私書籤與資料夾。資料夾的內容移到上一層，不一起刪 */
+  'vault/delete': { request: { ids: string[] }; response: DeleteReport };
+  'vault/undo-delete': { request: { undo: string }; response: VaultState };
   'vault/destroy': { request: void; response: VaultState };
   'vault/thumb': { request: { id: string }; response: VaultThumbPayload | null };
   'vault/backup-export': { request: void; response: VaultBackupFile };

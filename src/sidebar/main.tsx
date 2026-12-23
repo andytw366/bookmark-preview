@@ -6,6 +6,9 @@ import '../ui/components.css';
 import './styles.css';
 import { t } from '@/shared/i18n';
 import { applyDocumentLocale } from '@/shared/document-locale';
+import { initTheme } from '@/shared/theme';
+
+initTheme();
 
 applyDocumentLocale(t('extension_name'));
 

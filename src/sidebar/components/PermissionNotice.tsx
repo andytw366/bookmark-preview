@@ -20,9 +20,8 @@ export function PermissionNotice({ onGrant, onDismiss }: PermissionNoticeProps) 
         <strong>{t('permission_swatches_only')}</strong>
       </p>
       <p className="notice__body">
-        {t('permission_why')}
+        {t('permission_why')} {t('permission_reload_note')}
       </p>
-      <p className="notice__body">{t('permission_reload_note')}</p>
       <div className="notice__actions">
         <Button variant="primary" onClick={onGrant}>
           {t('permission_grant')}

@@ -1,4 +1,14 @@
-import { tagQuery, type TagHit } from '@/shared/groups';
+import type { TagHit } from '@/shared/groups';
+import {
+  arrangeHits,
+  countPages,
+  folderMatches,
+  foldName,
+  insideFolders,
+  linkRank,
+  parseQuery,
+  type LinkHit,
+} from '@/shared/search';
 import type { BookmarkFolder, BookmarkLink, BookmarkNode } from '@/shared/types';
 
 export interface TreeIndex {
@@ -22,6 +32,17 @@ export function buildIndex(roots: BookmarkNode[]): TreeIndex {
 
   walk(roots, null);
   return { byId, parentOf };
+}
+
+/** 能不能刪、刪之前要不要問。Firefox 的永久資料夾（最上層那幾個）刪不掉，回 null */
+export function deleteTargetOf(
+  index: TreeIndex,
+  id: string,
+): { id: string; title: string; filled: boolean } | null {
+  const node = index.byId.get(id);
+  return node === undefined || (index.parentOf.get(id) ?? null) === null
+    ? null
+    : { id, title: node.title, filled: node.kind === 'folder' && node.children.length > 0 };
 }
 
 /** 從根到指定資料夾的路徑，用於麵包屑。 */
@@ -57,54 +78,81 @@ export function pathTo(index: TreeIndex, folderId: string): BookmarkFolder[] {
 const SEARCH_LIMIT = 5000;
 
 export interface SearchOutcome {
-  /** 命中的資料夾在前（找資料夾通常就是要進去），書籤在後；各自照樹的順序 */
+  /** 命中的資料夾在前（找資料夾通常就是要進去），書籤在後：標題就湊齊的先，再來是靠網址的 */
   nodes: BookmarkNode[];
   truncated: boolean;
 }
 
+/** 每個網址收了幾次。整棵樹算一次就記住（樹重讀時根陣列會換新） */
+const pagesIn = new WeakMap<readonly BookmarkNode[], Map<string, number>>();
+
+function pageCounts(roots: BookmarkNode[]): Map<string, number> {
+  const cached = pagesIn.get(roots);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const links: BookmarkLink[] = [];
+  const walk = (nodes: BookmarkNode[]): void => {
+    for (const node of nodes) {
+      if (node.kind === 'link') {
+        links.push(node);
+      } else {
+        walk(node.children);
+      }
+    }
+  };
+  walk(roots);
+  const counts = countPages(links);
+  pagesIn.set(roots, counts);
+  return counts;
+}
+
 /**
- * 全樹搜尋。忽略目前所在的資料夾。
+ * 全樹搜尋。忽略目前所在的資料夾。語法見 `shared/search.ts`。
  *
- * - 一般的字：資料夾比對名稱，書籤比對標題與網址。
- * - `#名稱`（`tagQuery`）：`hits`（名稱相符的群組）的成員，跨資料夾。
- *   群組資料在背景頁，由呼叫端先問好（`useTagSearch`）；還沒問到時傳 null，結果是空的。
+ * `#名稱`：`hits`（名稱相符的群組）的成員，跨資料夾。群組資料在背景頁，由呼叫端先問好
+ * （`useTagSearch`）；還沒問到時傳 null，結果是空的。
  */
 export function searchTree(
   roots: BookmarkNode[],
-  query: string,
+  raw: string,
   hits: readonly TagHit[] | null = null,
 ): SearchOutcome {
+  const query = parseQuery(raw);
+  if (query === null) {
+    return { nodes: [], truncated: false };
+  }
   const tagged = new Set(hits?.flatMap((hit) => hit.members));
-  const tag = tagQuery(query) !== null;
-  const needle = query.trim().toLowerCase();
   const folders: BookmarkNode[] = [];
-  const links: BookmarkLink[] = [];
-  let truncated = false;
+  const links: LinkHit<BookmarkLink>[] = [];
 
-  const walk = (nodes: BookmarkNode[]): void => {
+  const walk = (nodes: BookmarkNode[], ancestors: readonly string[]): void => {
+    const inside = insideFolders(query, ancestors);
     for (const node of nodes) {
-      if (folders.length + links.length >= SEARCH_LIMIT) {
-        truncated = true;
-        return;
-      }
       if (node.kind === 'folder') {
-        if (!tag && node.title.toLowerCase().includes(needle)) {
+        const name = foldName(node, node.title);
+        if (query.tag === null && inside && folderMatches(query, name)) {
           folders.push(node);
         }
-        walk(node.children);
+        walk(node.children, query.folders.length === 0 ? ancestors : [...ancestors, name]);
         continue;
       }
-      const hit = tag
-        ? tagged.has(node.id)
-        : node.title.toLowerCase().includes(needle) || node.url.toLowerCase().includes(needle);
-      if (hit) {
-        links.push(node);
+      if (query.tag !== null) {
+        if (tagged.has(node.id)) {
+          links.push({ item: node, link: node, addedAt: node.dateAdded, rank: 0 });
+        }
+        continue;
+      }
+      const rank = inside ? linkRank(query, node) : null;
+      if (rank !== null) {
+        links.push({ item: node, link: node, addedAt: node.dateAdded, rank });
       }
     }
   };
 
-  walk(roots);
-  return { nodes: [...folders, ...links], truncated };
+  walk(roots, []);
+  const nodes = [...folders, ...arrangeHits(query, links, query.duplicate ? pageCounts(roots) : new Map())];
+  return { nodes: nodes.slice(0, SEARCH_LIMIT), truncated: nodes.length > SEARCH_LIMIT };
 }
 
 /*

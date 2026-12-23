@@ -66,6 +66,47 @@ export async function deleteThumb(key: string): Promise<void> {
   await run('readwrite', (store) => store.delete(key));
 }
 
+/** 一次刪很多張：同一個交易，不要一張一個（幾千張時差很多） */
+export async function deleteThumbs(keys: readonly string[]): Promise<void> {
+  if (keys.length === 0) {
+    return;
+  }
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    const store = tx.objectStore(STORE);
+    for (const key of keys) {
+      store.delete(key);
+    }
+    tx.oncomplete = () => {
+      resolve();
+    };
+    tx.onabort = () => {
+      reject(tx.error ?? new Error(t('thumbdb_request_failed')));
+    };
+  });
+}
+
+/** 一筆一筆走過去，同時只有一張圖在記憶體裡（`getAll` 會把整個資料庫的圖都載進來） */
+async function eachThumb(visit: (record: ThumbRecord) => void): Promise<void> {
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const request = db.transaction(STORE, 'readonly').objectStore(STORE).openCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (cursor === null) {
+        resolve();
+        return;
+      }
+      visit(cursor.value as ThumbRecord);
+      cursor.continue();
+    };
+    request.onerror = () => {
+      reject(request.error ?? new Error(t('thumbdb_request_failed')));
+    };
+  });
+}
+
 export async function listKeys(): Promise<string[]> {
   const keys = await run<IDBValidKey[]>('readonly', (store) => store.getAllKeys());
   return keys.map(String);
@@ -78,19 +119,24 @@ export interface ThumbUsage {
 
 /** `include` 決定哪些鍵算進來（預設全部） */
 export async function usage(include: (key: string) => boolean = () => true): Promise<ThumbUsage> {
-  const all = await run<ThumbRecord[]>('readonly', (store) => store.getAll() as IDBRequest<ThumbRecord[]>);
-  const records = all.filter((record) => include(record.key));
-  return {
-    count: records.length,
-    bytes: records.reduce((total, record) => total + record.bytes.byteLength, 0),
-  };
+  const total: ThumbUsage = { count: 0, bytes: 0 };
+  await eachThumb((record) => {
+    if (include(record.key)) {
+      total.count += 1;
+      total.bytes += record.bytes.byteLength;
+    }
+  });
+  return total;
 }
 
 /** 刪除早於 cutoff 的縮圖（只動 `include` 認可的鍵，預設全部），回傳刪除筆數。 */
 export async function pruneOlderThan(cutoff: number, include: (key: string) => boolean = () => true): Promise<number> {
-  const records = await run<ThumbRecord[]>('readonly', (store) => store.getAll() as IDBRequest<ThumbRecord[]>);
-  const stale = records.filter((record) => record.capturedAt < cutoff && include(record.key));
-  await Promise.all(stale.map((record) => deleteThumb(record.key)));
+  // 只讀索引上的鍵，不碰圖片本身
+  const keys = await run<IDBValidKey[]>('readonly', (store) =>
+    store.index('capturedAt').getAllKeys(IDBKeyRange.upperBound(cutoff, true)),
+  );
+  const stale = keys.map(String).filter(include);
+  await deleteThumbs(stale);
   return stale.length;
 }
 
@@ -98,6 +144,6 @@ export async function pruneOlderThan(cutoff: number, include: (key: string) => b
 export async function pruneMissing(keep: ReadonlySet<string>): Promise<number> {
   const keys = await listKeys();
   const orphans = keys.filter((key) => !keep.has(key));
-  await Promise.all(orphans.map((key) => deleteThumb(key)));
+  await deleteThumbs(orphans);
   return orphans.length;
 }

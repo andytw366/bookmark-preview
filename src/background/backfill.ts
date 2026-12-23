@@ -1,7 +1,7 @@
 import { broadcast, type BackfillReport } from '@/shared/messages';
 import { hostnameOf, isPreviewableUrl, urlKey } from '@/shared/url';
 import { getSettings, isBlocked } from '@/storage/settings';
-import { getThumb, putThumb } from '@/storage/thumbs-db';
+import { getThumb, listKeys, putThumb } from '@/storage/thumbs-db';
 import { getPreviewChoices } from '@/storage/preview-choice';
 import { bookmarkedUrls } from './bookmark-index';
 import { hasHostAccess } from './capture';
@@ -43,13 +43,13 @@ export async function backfillThumbnails(): Promise<BackfillReport> {
     );
 
     const choices = await getPreviewChoices();
+    const have = new Set(await listKeys());
     const targets: { url: string; key: string; iconOnly: boolean }[] = [];
     for (const url of candidates) {
       const key = await urlKey(url);
-      const existing = await getThumb(key);
-      if (existing === undefined) {
+      if (!have.has(key)) {
         targets.push({ url, key, iconOnly: false });
-      } else if (needsIconUpgrade(settings, url, existing.source, choices[key])) {
+      } else if (await needsIconUpgrade(settings, url, key, choices[key])) {
         targets.push({ url, key, iconOnly: true });
       }
     }
@@ -121,15 +121,16 @@ export async function backfillVaultThumbnails(): Promise<BackfillReport> {
   running = true;
   try {
     const settings = await getSettings();
+    const have = new Set(await listKeys());
     const targets: { id: string; url: string; choice: PreviewChoice | undefined; iconOnly: boolean }[] = [];
     for (const record of listBookmarks()) {
       if (!isPreviewableUrl(record.url) || isBlocked(hostnameOf(record.url), settings.captureBlocklist)) {
         continue;
       }
-      const existing = await getThumb(vaultThumbKey(record.id));
-      if (existing === undefined) {
+      const key = vaultThumbKey(record.id);
+      if (!have.has(key)) {
         targets.push({ id: record.id, url: record.url, choice: record.preview, iconOnly: false });
-      } else if (needsIconUpgrade(settings, record.url, existing.source, record.preview)) {
+      } else if (await needsIconUpgrade(settings, record.url, key, record.preview)) {
         targets.push({ id: record.id, url: record.url, choice: record.preview, iconOnly: true });
       }
     }
@@ -203,11 +204,15 @@ async function iconOrOg(
  *
  * 右鍵指定過的（`manual`）不動；手動選了「頁面預覽」的，`wantsSiteIcon` 本來就回 false。
  */
-function needsIconUpgrade(
+async function needsIconUpgrade(
   settings: Settings,
   url: string,
-  source: ThumbSource,
+  key: string,
   choice: PreviewChoice | undefined,
-): boolean {
-  return source !== 'icon' && choice !== 'manual' && wantsSiteIcon(settings, url, choice);
+): Promise<boolean> {
+  // 要讀出整張圖才知道來源，所以先用便宜的條件篩：大多數書籤不是入口網址，走不到那一步
+  if (choice === 'manual' || !wantsSiteIcon(settings, url, choice)) {
+    return false;
+  }
+  return (await getThumb(key))?.source !== 'icon';
 }

@@ -1,9 +1,24 @@
 import { useState } from 'react';
 import type { PreviewSource } from '@/shared/types';
+import { DUPLICATE_QUERY, RECENT_DAYS, RECENT_QUERY } from '@/shared/search';
+import { SORTS, type SortBy } from '@/shared/sort';
 import { Button } from '../../ui/Button';
 import { Menu, MenuHeader, MenuItem, MenuRadio, MenuSeparator, MenuSwitch } from '../../ui/Menu';
 import type { BackfillKind, BackfillProgress } from '../hooks/useBackfill';
 import { t, tn } from '@/shared/i18n';
+
+export function sortLabel(by: SortBy): string {
+  switch (by) {
+    case 'name':
+      return t('sort_name');
+    case 'newest':
+      return t('sort_newest');
+    case 'oldest':
+      return t('sort_oldest');
+    case 'site':
+      return t('sort_site');
+  }
+}
 
 interface PreviewOptionsMenuProps {
   x: number;
@@ -39,11 +54,15 @@ interface PreviewOptionsMenuProps {
    * 「刪除整個隱私空間…」。只在隱私空間那一頁傳 —— 隱藏模式下書籤那一頁連這個字都不能出現。
    */
   destroyVault?: { count: number; onConfirm: () => void } | undefined;
+  /** 把搜尋字換成 `is:recent`／`is:duplicate` —— 會用的人可以直接打，不知道的人從這裡找到 */
+  onFind: (query: string) => void;
+  /** 排序目前這個資料夾。這一層不能排（最上層、搜尋結果）就是 undefined */
+  onSort: ((by: SortBy) => void) | undefined;
   onClose: () => void;
 }
 
 /**
- * 「⋯ 更多選項」：預覽圖來源（單選）、首頁用網站圖示（開關）、補抓、設定頁入口，
+ * 「⋯ 更多選項」：排序、最近加入、重複的書籤、預覽圖來源（單選）、首頁用網站圖示（開關）、補抓、設定頁入口，
  * 在隱私空間那一頁再加上最後一組的「刪除整個隱私空間…」。
  *
  * 側邊欄與全頁瀏覽共用同一份：共用元件讓「兩邊功能不能有缺少」變成結構上的保證，
@@ -65,9 +84,30 @@ export function PreviewOptionsMenu({
   onBackfill,
   captureNote,
   destroyVault,
+  onFind,
+  onSort,
   onClose,
 }: PreviewOptionsMenuProps) {
   const [confirmDestroy, setConfirmDestroy] = useState(false);
+  const [sorting, setSorting] = useState(false);
+
+  if (sorting && onSort !== undefined) {
+    return (
+      <Menu x={x} y={y} align={align} role="menu" label={t('sort_title')} onClose={onClose}>
+        <MenuHeader>{t('sort_title')}</MenuHeader>
+        {SORTS.map((by) => (
+          <MenuItem
+            key={by}
+            label={sortLabel(by)}
+            onClick={() => {
+              onSort(by);
+              onClose();
+            }}
+          />
+        ))}
+      </Menu>
+    );
+  }
 
   if (confirmDestroy && destroyVault !== undefined) {
     return (
@@ -95,6 +135,34 @@ export function PreviewOptionsMenu({
 
   return (
     <Menu x={x} y={y} align={align} role="menu" label={t('toolbar_more')} onClose={onClose}>
+      <MenuItem
+        icon="sort"
+        label={t('sort_open')}
+        title={t('sort_hint')}
+        disabled={onSort === undefined}
+        onClick={() => {
+          setSorting(true);
+        }}
+      />
+      <MenuItem
+        icon="clock"
+        label={t('find_recent')}
+        title={t('find_recent_hint', RECENT_DAYS)}
+        onClick={() => {
+          onFind(RECENT_QUERY);
+          onClose();
+        }}
+      />
+      <MenuItem
+        icon="copy"
+        label={t('find_duplicates')}
+        title={t('find_duplicates_hint')}
+        onClick={() => {
+          onFind(DUPLICATE_QUERY);
+          onClose();
+        }}
+      />
+      <MenuSeparator />
       <MenuHeader>{t('preview_source')}</MenuHeader>
       <MenuRadio
         label={t('preview_cover_first')}

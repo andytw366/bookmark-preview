@@ -16,11 +16,12 @@ import {
 import { fromBase32 } from '@/crypto/base32';
 import { fromBase91 } from '@/crypto/base91';
 import { decodePayload, encodePayload, openPayload, sealPayload } from '@/crypto/vault-codec';
-import type { VaultThumbPayload } from '@/shared/messages';
+import { broadcast, type DeleteReport, type VaultThumbPayload } from '@/shared/messages';
 import type {
   PrivateBookmark,
   PrivateFolder,
   PreviewMode,
+  ThumbRecord,
   ThumbSource,
   VaultMeta,
   VaultPayload,
@@ -28,7 +29,7 @@ import type {
   WrappedKey,
 } from '@/shared/types';
 import { createSerialQueue } from '@/shared/serial-queue';
-import { urlKey, VAULT_THUMB_PREFIX, vaultThumbKey } from '@/shared/url';
+import { normalizeUrl, urlKey, VAULT_THUMB_PREFIX, vaultThumbKey } from '@/shared/url';
 import { isSamePageIgnoringScheme } from '@/shared/url-match';
 import { backupFilename, buildBackup, parseBackup } from '@/shared/vault-backup';
 import {
@@ -52,6 +53,7 @@ import {
 import { nextColor, sameName, type GroupInfo } from '@/shared/groups';
 import { applyOp, buildBoard, insertItems, membersInOrder, removeItems, replaceItem, type Board, type GridOp } from '@/shared/board';
 import { indexOfId, readingOrder } from '@/shared/grid';
+import { removeFromVault, restoreToVault, type RemovedFromVault } from '@/shared/vault-undo';
 import { planFolderExport, planFolderImport } from '@/shared/vault-subtree';
 import {
   contentTag,
@@ -65,7 +67,7 @@ import { packSync, unpackSync, type PackedSync, type RawSync, type Unpacked } fr
 import { clearLayoutEnvelope } from '@/storage/layout-sync';
 import { clearPackEnvelope, packEnvelopePresent, readPackEnvelope, readPackMeta } from '@/storage/pack-sync';
 import { getSettings, patchSettings } from '@/storage/settings';
-import { deleteThumb, getThumb, listKeys as listThumbKeys, putThumb } from '@/storage/thumbs-db';
+import { deleteThumb, deleteThumbs, getThumb, listKeys as listThumbKeys, putThumb } from '@/storage/thumbs-db';
 import { getPreviewChoice, setPreviewChoice } from '@/storage/preview-choice';
 import {
   clearSyncEnvelope,
@@ -85,6 +87,7 @@ import {
   writeLayout,
   writeMeta,
 } from '@/storage/vault-store';
+import { createUndoSlot } from './undo-slot';
 import { forgetPlaintextTraces } from './vault-traces';
 import { isSyncFolderNode } from './sync-folder-guard';
 import { t } from '@/shared/i18n';
@@ -658,6 +661,7 @@ export function lockVault(): void {
   key = null;
   payload = null;
   layout = null;
+  undoSlot.clear();
 }
 
 export function isUnlocked(): boolean {
@@ -795,39 +799,6 @@ export async function renameFolder(id: string, name: string): Promise<void> {
     const folder = requireFolder(current, id);
     folder.name = name;
     folder.updatedAt = Date.now();
-    await persist();
-  });
-}
-
-/**
- * 刪除資料夾，**內容移到上一層而不是一起刪掉**。
- *
- * 原生書籤的資料夾是連內容一起刪的，這裡刻意不同：隱私空間沒有「復原刪除」，
- * 一次誤刪就要靠備份檔才救得回來。少數人會因此多按幾次刪除，但沒有人會因此
- * 失去資料。（M4 的匯出／匯入已經做好，所以改回遞迴刪除現在是可以考慮的選項；
- * 但那要等使用者真的養成匯出備份的習慣才划算。）
- */
-export async function deleteFolder(id: string): Promise<void> {
-  return exclusive(async () => {
-    const { payload: current } = requireUnlocked();
-    const folder = requireFolder(current, id);
-    const now = Date.now();
-
-    for (const record of current.bookmarks) {
-      if (record.deleted !== true && record.folderId === id) {
-        record.folderId = folder.parentId;
-        record.updatedAt = now;
-      }
-    }
-    for (const child of current.folders) {
-      if (child.deleted !== true && child.parentId === id) {
-        child.parentId = folder.parentId;
-        child.updatedAt = now;
-      }
-    }
-
-    folder.deleted = true;
-    folder.updatedAt = now;
     await persist();
   });
 }
@@ -1553,7 +1524,6 @@ export async function importManyNativeBookmarks(
   });
 }
 
-/** 重新命名隱私書籤。原生書籤走 `bookmarks/rename`，這裡的記錄不在書籤樹裡。 */
 /**
  * 記下這筆隱私書籤手動選的預覽方式。寫在加密的 payload 裡，`updatedAt` 跟著動，
  * 跨裝置合併時整筆以較新的為準（`vault-merge.ts`）。
@@ -1571,16 +1541,39 @@ export async function setVaultPreview(id: string, mode: PreviewMode): Promise<vo
   });
 }
 
-export async function renameBookmark(id: string, title: string): Promise<void> {
+/** 改名稱與網址。原生書籤走 `bookmarks/update`，這裡的記錄不在書籤樹裡。 */
+export async function updateBookmark(id: string, change: { title?: string; url?: string }): Promise<void> {
   return exclusive(async () => {
     const { payload: current } = requireUnlocked();
     const record = current.bookmarks.find((item) => item.id === id && item.deleted !== true);
     if (record === undefined) {
       throw new Error(t('vault_bookmark_not_found'));
     }
-    record.title = title;
+    const otherPage = change.url !== undefined && normalizeUrl(change.url) !== normalizeUrl(record.url);
+    record.title = change.title ?? record.title;
+    record.url = change.url ?? record.url;
     record.updatedAt = Date.now();
     await persist();
+    if (otherPage) {
+      // 隱私書籤的預覽圖以 id 為鍵：網址換成別的頁面之後，舊圖就是別人的圖
+      await deleteThumb(vaultThumbKey(id));
+      broadcast('thumbs/updated', { key: vaultThumbKey(id) });
+    }
+  });
+}
+
+/** 直接加一筆隱私書籤（側邊欄的「加入目前頁面」）。回傳 id */
+export async function addBookmark(title: string, url: string, folderId: string | null): Promise<string> {
+  return exclusive(async () => {
+    const { payload: current } = requireUnlocked();
+    if (folderId !== null) {
+      requireFolder(current, folderId);
+    }
+    const now = Date.now();
+    const id = crypto.randomUUID();
+    current.bookmarks.push({ id, url, title, folderId, createdAt: now, updatedAt: now });
+    await persist();
+    return id;
   });
 }
 
@@ -1750,18 +1743,72 @@ export async function moveManyToFolder(
   });
 }
 
-/** 直接刪除隱私書籤，不還原成原生書籤。 */
-export async function removeBookmark(id: string): Promise<void> {
+// ── 刪除與復原 ────────────────────────────────────────────────────────
+
+/** 加密的預覽圖留在記憶體裡等復原的上限（張）。再多就不留，復原後要重抓 */
+const UNDO_THUMBS = 300;
+
+const undoSlot = createUndoSlot<{ removed: RemovedFromVault; thumbs: Map<string, ThumbRecord> }>();
+
+/**
+ * 刪除隱私書籤與資料夾，不還原成原生書籤。
+ *
+ * **資料夾的內容移到上一層，不一起刪。** 原生書籤的資料夾是連內容一起刪的，這裡刻意不同：
+ * 復原只有一分鐘，過了就要靠備份檔。多按幾次刪除沒有人會因此失去資料。
+ */
+export async function removeMany(ids: readonly string[]): Promise<DeleteReport> {
   return exclusive(async () => {
     const { payload: current } = requireUnlocked();
-    const record = current.bookmarks.find((item) => item.id === id);
-    if (record === undefined) {
-      return;
+    const removed = removeFromVault(current, layout ?? emptyLayout(), ids, Date.now());
+    if (removed === null) {
+      return { done: 0, failed: ids.length, undo: null };
     }
-    record.deleted = true;
-    record.updatedAt = Date.now();
-    await deleteThumb(vaultThumbKey(record.id));
+    const thumbs = new Map<string, ThumbRecord>();
+    for (const record of removed.bookmarks) {
+      const thumbKey = vaultThumbKey(record.id);
+      // 留在記憶體裡的是密文，與磁碟上那份一樣
+      const thumb = thumbs.size < UNDO_THUMBS ? await getThumb(thumbKey) : undefined;
+      if (thumb?.encrypted === true) {
+        thumbs.set(record.id, thumb);
+      }
+    }
+    await deleteThumbs(removed.bookmarks.map((record) => vaultThumbKey(record.id)));
     await persist();
+    const done = removed.bookmarks.length + removed.folders.length;
+    // 上面那幾個 await 之間可能已經上鎖；上鎖之後記憶體裡不能再留著明文
+    const token = isUnlocked() ? undoSlot.put({ removed, thumbs }) : null;
+    return { done, failed: new Set(ids).size - done, undo: token };
+  });
+}
+
+/** 復原最近一次刪除。為什麼用新的 id 重建，見 `shared/vault-undo.ts` */
+export async function undoRemove(token: string): Promise<void> {
+  return exclusive(async () => {
+    const { payload: current } = requireUnlocked();
+    const held = undoSlot.take(token);
+    if (held === null) {
+      throw new Error(t('undo_expired'));
+    }
+    const restored = restoreToVault(
+      current,
+      layout ?? emptyLayout(),
+      held.removed,
+      () => crypto.randomUUID(),
+      Date.now(),
+    );
+    layout = restored.layout;
+    // 先存書籤：代號只能用一次，預覽圖寫不進去（例如磁碟滿了）不該連書籤一起賠掉
+    await persist();
+    await persistLayout();
+    for (const [oldId, thumb] of held.thumbs) {
+      const thumbKey = vaultThumbKey(restored.ids.get(oldId) ?? oldId);
+      try {
+        await putThumb({ ...thumb, key: thumbKey });
+      } catch {
+        continue;
+      }
+      broadcast('thumbs/updated', { key: thumbKey });
+    }
   });
 }
 

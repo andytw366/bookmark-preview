@@ -81,7 +81,9 @@ describe('自動上鎖：期限只能被使用者的操作推回去', () => {
     const mutations = [
       'vault/folder-create',
       'vault/folder-rename',
-      'vault/folder-delete',
+      'vault/update',
+      'vault/add',
+      'vault/undo-delete',
       'vault/folder-move',
       'vault/move',
       'vault/move-many',
@@ -89,7 +91,7 @@ describe('自動上鎖：期限只能被使用者的操作推回去', () => {
       'vault/refresh-thumb',
       'vault/import',
       'vault/import-many',
-      'vault/remove',
+      'vault/delete',
       'vault/export',
     ];
     const missing = mutations.filter((kind) => {

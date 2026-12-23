@@ -35,7 +35,7 @@ interface UseVaultOptions {
   vaultInView?: boolean;
 }
 
-interface VaultApi {
+export interface VaultApi {
   state: VaultState | null;
   bookmarks: PrivateBookmark[];
   folders: PrivateFolder[];
@@ -57,13 +57,11 @@ interface VaultApi {
   moveIn: (bookmarkId: string, purgeHistory: boolean) => Promise<string | null>;
   moveInMany: (bookmarkIds: string[], purgeHistory: boolean) => Promise<string | null>;
   moveOut: (id: string) => Promise<void>;
-  remove: (id: string) => Promise<void>;
   destroy: () => Promise<void>;
   /** 放棄這台裝置上的隱私空間，不需要先解鎖（忘記密碼或舊格式時唯一的出路） */
   forget: () => Promise<void>;
   createFolder: (name: string, parentId: string | null) => Promise<void>;
   renameFolder: (id: string, name: string) => Promise<void>;
-  deleteFolder: (id: string) => Promise<void>;
   moveToFolder: (id: string, folderId: string | null) => Promise<void>;
   /** 搬移資料夾本身。與 `moveToFolder` 分開：資料夾多一條「不能搬進自己的子樹」的規則 */
   moveFolder: (id: string, parentId: string | null) => Promise<void>;
@@ -366,12 +364,6 @@ export function useVault(options: UseVaultOptions = {}): VaultApi {
         await refreshAll();
       });
     },
-    remove: async (id) => {
-      await run(async () => {
-        setState(await request('vault/remove', { id }));
-        await refreshList();
-      });
-    },
     destroy: async () => {
       await run(async () => {
         setState(await request('vault/destroy', undefined));
@@ -394,12 +386,6 @@ export function useVault(options: UseVaultOptions = {}): VaultApi {
     renameFolder: async (id, name) => {
       await run(async () => {
         await request('vault/folder-rename', { id, name });
-        await refreshAll();
-      });
-    },
-    deleteFolder: async (id) => {
-      await run(async () => {
-        await request('vault/folder-delete', { id });
         await refreshAll();
       });
     },
