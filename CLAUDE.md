@@ -28,6 +28,11 @@ vault. Listed on AMO as `bookmark-preview@andytw366.github.io`.
 `NEXT.md` is the running log and to-do list: its top section is the current state, the rest is
 history. Read the top; search the rest only when the user refers back to an earlier decision.
 
+## Choosing between two reasonable designs
+
+Read `PRINCIPLES.md` before proposing options or picking a default. Name the principle that
+decided it (`P1`–`P5`). Only the user changes that file.
+
 ## Conventions
 
 - Commits and PRs in English, prefixed like the log (`feat(sync): …`, `fix(vault): …`,
